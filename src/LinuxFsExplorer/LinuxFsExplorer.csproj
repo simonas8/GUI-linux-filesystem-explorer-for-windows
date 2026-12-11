@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AssemblyName>LinuxFsExplorer</AssemblyName>
+    <RootNamespace>LinuxFsExplorer</RootNamespace>
+    <Product>GUI Linux Filesystem Explorer for Windows</Product>
+    <AssemblyTitle>GUI Linux Filesystem Explorer for Windows</AssemblyTitle>
+    <Description>Browse, read and write Linux filesystems (ext4, btrfs, XFS, ...) on drives and disk images from Windows.</Description>
+    <Copyright>Copyright (c) 2026 GUI Linux Filesystem Explorer for Windows contributors. MIT License.</Copyright>
+    <Version>1.0.0</Version>
+    <!-- WPF Fluent (Windows 11) theme is flagged experimental -->
+    <NoWarn>$(NoWarn);WPF0001</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Scripts\nbd_bridge.py" LogicalName="nbd_bridge.py" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.Management" Version="10.0.0" />
+  </ItemGroup>
+
+</Project>

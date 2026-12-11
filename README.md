@@ -57,6 +57,9 @@ dotnet publish src\LinuxFsExplorer -c Release -r win-x64 --self-contained -p:Pub
 
 ## Features
 
+- **Interface language**: English (default) or Greek (Ελληνικά), chosen from the 🌐 drop-down
+  in the status bar. The switch is instant and remembered. Translations live in
+  `Core/StringsGreek.cs` (English text is the key; anything untranslated falls back to English).
 - **Home**: mounted Linux volumes (with free space) and all physical disks, with partition types
   and, when running as admin, the detected filesystem and label of each partition.
 - **Mount / Read-only** for any non-system disk; Linux partitions are mounted, while partitions

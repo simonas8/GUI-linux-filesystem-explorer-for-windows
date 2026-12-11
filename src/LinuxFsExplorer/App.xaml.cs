@@ -29,11 +29,13 @@ public partial class App : Application
             return;
         }
 
+        Core.Loc.SetLanguage(Core.Settings.Load().Language);
+
         // One instance at a time: mounts and NBD devices are shared state inside WSL.
         _single = new Mutex(true, @"Local\LinuxFsExplorer.SingleInstance", out var created);
         if (!created && !(e.Args.Length > 0 && e.Args[0] == "--elevated-restart"))
         {
-            MessageBox.Show("GUI Linux Filesystem Explorer for Windows is already running.", "GUI Linux Filesystem Explorer for Windows",
+            MessageBox.Show(Core.Loc.T("GUI Linux Filesystem Explorer for Windows is already running."), "GUI Linux Filesystem Explorer for Windows",
                 MessageBoxButton.OK, MessageBoxImage.Information);
             Shutdown();
             return;

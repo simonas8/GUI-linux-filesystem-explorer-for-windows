@@ -2,6 +2,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using LinuxFsExplorer.Core;
 
 namespace LinuxFsExplorer.Dialogs;
 
@@ -24,9 +25,9 @@ public sealed class InputDialog : Window
         root.Children.Add(_box);
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 20, 0, 0) };
-        var ok = new Button { Content = "OK", IsDefault = true, MinWidth = 90, Margin = new Thickness(0, 0, 8, 0) };
+        var ok = new Button { Content = Loc.T("OK"), IsDefault = true, MinWidth = 90, Margin = new Thickness(0, 0, 8, 0) };
         ok.Click += (_, _) => { DialogResult = true; };
-        var cancel = new Button { Content = "Cancel", IsCancel = true, MinWidth = 90 };
+        var cancel = new Button { Content = Loc.T("Cancel"), IsCancel = true, MinWidth = 90 };
         buttons.Children.Add(ok);
         buttons.Children.Add(cancel);
         root.Children.Add(buttons);

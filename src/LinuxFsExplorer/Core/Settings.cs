@@ -9,6 +9,8 @@ public sealed class Settings
     public string? Distro { get; set; }
     public bool ShowHidden { get; set; } = true;
     public bool MountReadOnlyByDefault { get; set; }
+    /// <summary>Interface language code ("en" or "el"). English unless changed.</summary>
+    public string Language { get; set; } = "en";
 
     private static string FilePath =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "LinuxFsExplorer", "settings.json");

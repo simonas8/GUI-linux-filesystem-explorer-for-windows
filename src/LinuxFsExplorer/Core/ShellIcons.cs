@@ -20,15 +20,15 @@ public static class ShellIcons
         {
             var (icon, _) = Lookup("folder", Native.FILE_ATTRIBUTE_DIRECTORY, "folder");
             e.Icon = icon;
-            e.TypeName = e.IsLink ? "Link to folder" : "File folder";
+            e.TypeName = e.IsLink ? Loc.T("Link to folder") : Loc.T("File folder");
             return;
         }
         switch (e.Kind)
         {
-            case 'b': e.TypeName = "Block device"; break;
-            case 'c': e.TypeName = "Character device"; break;
-            case 'p': e.TypeName = "Named pipe"; break;
-            case 's': e.TypeName = "Socket"; break;
+            case 'b': e.TypeName = Loc.T("Block device"); break;
+            case 'c': e.TypeName = Loc.T("Character device"); break;
+            case 'p': e.TypeName = Loc.T("Named pipe"); break;
+            case 's': e.TypeName = Loc.T("Socket"); break;
         }
         var ext = Path.GetExtension(e.Name);
         if (ext.Length > 16 || e.Name.StartsWith('.') && ext == e.Name) ext = "";
@@ -36,11 +36,11 @@ public static class ShellIcons
             ext.Length == 0 ? "file" : "file" + ext);
         e.Icon = ic;
         if (e.TypeName.Length > 0) return;
-        if (e.IsLink && e.TargetKind == 'N') e.TypeName = "Broken link";
-        else if (ext.Length == 0 && e.Mode.Length > 3 && e.Mode[3] == 'x') e.TypeName = "Executable";
-        else if (ext.Length == 0) e.TypeName = "File";
-        else e.TypeName = type;
-        if (e.IsLink && e.TargetKind != 'N') e.TypeName = "Link to " + e.TypeName.ToLowerInvariant();
+        if (e.IsLink && e.TargetKind == 'N') e.TypeName = Loc.T("Broken link");
+        else if (ext.Length == 0 && e.Mode.Length > 3 && e.Mode[3] == 'x') e.TypeName = Loc.T("Executable");
+        else if (ext.Length == 0) e.TypeName = Loc.T("File");
+        else e.TypeName = type.Length > 0 ? type : Loc.F("{0} File", ext[1..].ToUpperInvariant()); // shell names follow the Windows language
+        if (e.IsLink && e.TargetKind != 'N') e.TypeName = Loc.F("Link to {0}", e.TypeName.ToLowerInvariant());
     }
 
     public static ImageSource? Folder => Lookup("folder", Native.FILE_ATTRIBUTE_DIRECTORY, "folder").icon;
@@ -66,7 +66,6 @@ public static class ShellIcons
                 finally { Native.DestroyIcon(info.hIcon); }
             }
         }
-        if (type.Length == 0) type = key.StartsWith('.') ? key[1..].ToUpperInvariant() + " File" : "File";
         Cache[key] = (img, type);
         return (img, type);
     }

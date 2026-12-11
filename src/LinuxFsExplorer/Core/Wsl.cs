@@ -28,7 +28,7 @@ public sealed record ShellResult(int ExitCode, byte[] Stdout, string Stderr)
 }
 
 public sealed class LinuxCommandException(string what, int exitCode, string detail)
-    : Exception($"{what} failed (exit {exitCode}){(string.IsNullOrWhiteSpace(detail) ? "" : ":\n" + detail)}")
+    : Exception(Loc.F("{0} failed (exit {1})", Loc.T(what), exitCode) + (string.IsNullOrWhiteSpace(detail) ? "" : ":\n" + detail))
 {
     public int ExitCode { get; } = exitCode;
     public string Detail { get; } = detail;

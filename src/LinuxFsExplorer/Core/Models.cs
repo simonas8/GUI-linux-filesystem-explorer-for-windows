@@ -18,6 +18,9 @@ public abstract class Observable : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
     }
     protected void Raise(string name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+
+    /// <summary>Re-reads every bound property (after the interface language changed).</summary>
+    public void RefreshText() => Raise(string.Empty);
 }
 
 /// <summary>A physical disk as Windows sees it.</summary>
@@ -43,12 +46,12 @@ public sealed class WinDisk : Observable
     public string Icon => IsRemovable ? "" : "";
     public string Title => $"{FriendlyName}";
     public string Subtitle =>
-        $"Disk {Number} · {Format.Size(Size)} · {BusType}{(IsProtected ? " · Windows system disk (protected)" : "")}";
+        Loc.F("Disk {0}", Number) + $" · {Format.Size(Size)} · {Loc.T(BusType)}" + (IsProtected ? " · " + Loc.T("Windows system disk (protected)") : "");
     public string PartitionSummary
     {
         get
         {
-            if (Partitions.Count == 0) return "No partitions";
+            if (Partitions.Count == 0) return Loc.T("No partitions");
             var parts = new List<string>();
             foreach (var p in Partitions) parts.Add(p.Summary);
             return string.Join("\n", parts);
@@ -62,6 +65,8 @@ public sealed class WinPartition
     public long Offset { get; init; }
     public long Size { get; init; }
     public string TypeHint { get; init; } = "";
+    /// <summary>Read from a partition table Windows/Linux reject (invalid MBR signature).</summary>
+    public bool FromDamagedTable { get; init; }
     public char? DriveLetter { get; init; }
     public string? ProbedFs { get; set; }
     public string? ProbedLabel { get; set; }
@@ -71,7 +76,8 @@ public sealed class WinPartition
     {
         get
         {
-            var fs = ProbedFs ?? TypeHint;
+            var fs = ProbedFs ?? Loc.T(TypeHint);
+            if (FromDamagedTable) fs += " " + Loc.T("(damaged table)");
             var label = string.IsNullOrEmpty(ProbedLabel) ? "" : $" \"{ProbedLabel}\"";
             var letter = DriveLetter is char c ? $" ({c}:)" : "";
             return $"  #{Number}  {fs}{label}  {Format.Size(Size)}{letter}";
@@ -117,10 +123,10 @@ public sealed class MountedVolume : Observable
     public long Size { get => _size; set { Set(ref _size, value); Raise(nameof(SpaceText)); Raise(nameof(UsedPercent)); } }
     public long Free { get => _free; set { Set(ref _free, value); Raise(nameof(SpaceText)); Raise(nameof(UsedPercent)); } }
 
-    public string DisplayName => string.IsNullOrEmpty(Label) ? $"{FsType} volume ({System.IO.Path.GetFileName(Device)})" : Label;
-    public string SpaceText => Size > 0 ? $"{Format.Size(Free)} free of {Format.Size(Size)}" : "";
+    public string DisplayName => string.IsNullOrEmpty(Label) ? Loc.F("{0} volume ({1})", FsType, System.IO.Path.GetFileName(Device)) : Label;
+    public string SpaceText => Size > 0 ? Loc.F("{0} free of {1}", Format.Size(Free), Format.Size(Size)) : "";
     public double UsedPercent => Size > 0 ? 100.0 * (Size - Free) / Size : 0;
-    public string Details => $"{FsType}{(ReadOnly ? " · read-only" : "")} · {Owner.Name}";
+    public string Details => $"{FsType}{(ReadOnly ? " · " + Loc.T("read-only") : "")} · {Owner.Name}";
     public string Icon => "\uEDA2";
 }
 
@@ -158,7 +164,7 @@ public static class Format
         double v = bytes;
         int i = 0;
         while (v >= 1024 && i < u.Length - 1) { v /= 1024; i++; }
-        return i == 0 ? $"{bytes:N0} bytes" : $"{v:0.#} {u[i]}";
+        return i == 0 ? $"{bytes:N0} {Loc.T("bytes")}" : $"{v:0.#} {u[i]}";
     }
 }
 

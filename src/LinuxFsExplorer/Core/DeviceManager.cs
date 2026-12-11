@@ -87,9 +87,9 @@ public sealed partial class DeviceManager : IDisposable
 
     public async Task<AttachedDevice> AttachDiskAsync(WinDisk disk, bool readOnly, IProgress<string>? progress = null)
     {
-        if (disk.IsProtected) throw new InvalidOperationException("This is the Windows system disk; it cannot be attached.");
-        if (!DiskEnumerator.IsElevated) throw new UnauthorizedAccessException("Administrator rights are required to access physical disks.");
-        progress?.Report($"Opening disk {disk.Number}…");
+        if (disk.IsProtected) throw new InvalidOperationException(Loc.T("This is the Windows system disk; it cannot be attached."));
+        if (!DiskEnumerator.IsElevated) throw new UnauthorizedAccessException(Loc.T("Administrator rights are required to access physical disks."));
+        progress?.Report(Loc.F("Opening disk {0}…", disk.Number));
         var blk = HandleBlockDevice.OpenPhysicalDisk(disk.Number, readOnly);
         var dev = new AttachedDevice
         {
@@ -107,11 +107,11 @@ public sealed partial class DeviceManager : IDisposable
         if (ext is ".vhd" or ".vhdx")
             return await AttachVhdAsync(path, readOnly, progress);
         if (ext is ".qcow2" or ".qcow" or ".vmdk" or ".vdi")
-            throw new NotSupportedException($"{ext} images are not raw disk images. Convert first, e.g.:\n  qemu-img convert -O raw image{ext} image.img");
+            throw new NotSupportedException(Loc.F("{0} images are not raw disk images. Convert first, e.g.:", ext) + $"\n  qemu-img convert -O raw image{ext} image.img");
         if (ext is ".xz" or ".gz" or ".zst" or ".bz2" or ".zip" or ".7z")
-            throw new NotSupportedException("Compressed images must be decompressed first.");
+            throw new NotSupportedException(Loc.T("Compressed images must be decompressed first."));
 
-        progress?.Report("Opening image…");
+        progress?.Report(Loc.T("Opening image…"));
         var blk = HandleBlockDevice.OpenImage(path, readOnly);
         var dev = new AttachedDevice
         {
@@ -125,14 +125,14 @@ public sealed partial class DeviceManager : IDisposable
 
     private async Task<AttachedDevice> AttachVhdAsync(string path, bool readOnly, IProgress<string>? progress)
     {
-        if (!DiskEnumerator.IsElevated) throw new UnauthorizedAccessException("Administrator rights are required to attach VHD/VHDX images.");
-        progress?.Report("Attaching virtual disk…");
+        if (!DiskEnumerator.IsElevated) throw new UnauthorizedAccessException(Loc.T("Administrator rights are required to attach VHD/VHDX images."));
+        progress?.Report(Loc.T("Attaching virtual disk…"));
         var output = await PowerShellAsync(
             "$ErrorActionPreference='Stop'; " +
             $"$i = Mount-DiskImage -ImagePath $env:LFX_IMG -Access {(readOnly ? "ReadOnly" : "ReadWrite")} -NoDriveLetter -PassThru; " +
             "Start-Sleep -Milliseconds 500; ($i | Get-DiskImage | Get-Disk).Number", path);
         if (!int.TryParse(output.Trim().Split('\n').Last().Trim(), out var number))
-            throw new InvalidOperationException("Could not attach the virtual disk:\n" + output);
+            throw new InvalidOperationException(Loc.T("Could not attach the virtual disk:") + "\n" + output);
         try
         {
             var blk = HandleBlockDevice.OpenPhysicalDisk(number, readOnly);
@@ -160,7 +160,7 @@ public sealed partial class DeviceManager : IDisposable
         try
         {
             dev.Block = blk;
-            progress?.Report("Connecting to WSL…");
+            progress?.Report(Loc.T("Connecting to WSL…"));
             var nbd = (await Shell.RunCheckedAsync("Finding a free NBD device", """
                 for d in /sys/block/nbd*; do
                   [ -e "$d/pid" ] && continue
@@ -189,7 +189,7 @@ public sealed partial class DeviceManager : IDisposable
             {
                 string log;
                 lock (bridgeLog) log = bridgeLog.ToString();
-                ready.TrySetException(new InvalidOperationException("The NBD bridge exited:\n" + log));
+                ready.TrySetException(new InvalidOperationException(Loc.T("The NBD bridge exited:") + "\n" + log));
             };
             proc.BeginErrorReadLine();
 
@@ -204,7 +204,7 @@ public sealed partial class DeviceManager : IDisposable
                 echo "Timed out waiting for {{nbd}}" >&2; exit 1
                 """);
 
-            progress?.Report("Detecting filesystems…");
+            progress?.Report(Loc.T("Detecting filesystems…"));
             var baseDev = nbd;
             if (!_kernelPartitions)
             {
@@ -249,11 +249,11 @@ public sealed partial class DeviceManager : IDisposable
                 if (parts.Count > 0)
                 {
                     dev.Notes.Clear();
-                    dev.Notes.Add("The partition table is damaged or non-standard (invalid MBR signature); its entries were read anyway.");
+                    dev.Notes.Add(Loc.T("The partition table is damaged or non-standard (invalid MBR signature); its entries were read anyway."));
                     var rescued = new List<Dictionary<string, string>>();
                     foreach (var part in parts)
                     {
-                        progress?.Report($"Probing partition at {Format.Size(part.Offset)}…");
+                        progress?.Report(Loc.F("Probing partition at {0}…", Format.Size(part.Offset)));
                         var r = await Shell.RunAsync($$"""
                             l=$(losetup -f --show {{(dev.ReadOnly ? "-r " : "")}}-o {{part.Offset}} --sizelimit {{part.Length}} {{nbd}}) || exit 1
                             printf 'DEV=%s\n' "$l"; blkid -p -o export "$l" 2>/dev/null; true
@@ -261,8 +261,8 @@ public sealed partial class DeviceManager : IDisposable
                         var rec = ParseRecords(r.Text).FirstOrDefault();
                         if (rec == null) continue;
                         dev.ExtraLoops.Add(rec["DEV"]);
-                        rec["PARTNAME"] = $"partition {part.Index} (type 0x{part.Type:X2}, {Format.Size(part.Length)})";
-                        if (!rec.ContainsKey("TYPE")) dev.Notes.Add($"{rec["PARTNAME"]}: no recognised filesystem");
+                        rec["PARTNAME"] = Loc.F("partition {0} (type 0x{1:X2}, {2})", part.Index, part.Type, Format.Size(part.Length));
+                        if (!rec.ContainsKey("TYPE")) dev.Notes.Add(Loc.F("{0}: no recognised filesystem", rec["PARTNAME"]));
                         else rescued.Add(rec);
                     }
                     // Windows cannot parse this table either, so it has not mounted any of these partitions.
@@ -294,20 +294,20 @@ public sealed partial class DeviceManager : IDisposable
             rec.TryGetValue("LABEL", out var label);
             if (string.IsNullOrEmpty(fs))
             {
-                if (!rec.ContainsKey("PTTYPE")) dev.Notes.Add($"{name}: no recognised filesystem");
+                if (!rec.ContainsKey("PTTYPE")) dev.Notes.Add(Loc.F("{0}: no recognised filesystem", name));
                 continue;
             }
             if (FsInfo.Unsupported.Contains(fs))
             {
-                dev.Notes.Add($"{name}: {fs} is not supported (skipped)");
+                dev.Notes.Add(Loc.F("{0}: {1} is not supported (skipped)", name, fs));
                 continue;
             }
             if (skipWindowsFs && FsInfo.WindowsNative.Contains(fs))
             {
-                dev.Notes.Add($"{name}: {fs} is handled by Windows (skipped)");
+                dev.Notes.Add(Loc.F("{0}: {1} is handled by Windows (skipped)", name, fs));
                 continue;
             }
-            progress?.Report($"Mounting {name} ({fs})…");
+            progress?.Report(Loc.F("Mounting {0} ({1})…", name, fs));
             try
             {
                 dev.Volumes.Add(await MountAsync(dev, device, fs, label ?? "", rec));
@@ -422,9 +422,9 @@ public sealed partial class DeviceManager : IDisposable
                         done | sort -u | head -n 5
                         """)).Text.Trim();
                     throw new VolumeBusyException(
-                        $"\"{v.DisplayName}\" is in use and cannot be unmounted.\n" +
-                        (users.Length > 0 ? $"Used by: {users.Replace("\n", ", ")}\n" : "") +
-                        "Close any program or Explorer window that is using it, or force the unmount.");
+                        Loc.F("\"{0}\" is in use and cannot be unmounted.", v.DisplayName) + "\n" +
+                        (users.Length > 0 ? Loc.F("Used by: {0}", users.Replace("\n", ", ")) + "\n" : "") +
+                        Loc.T("Close any program or Explorer window that is using it, or force the unmount."));
                 }
                 await Shell.RunAsync($"sync; umount -l {Wsl.Q(v.MountPoint)}");
             }

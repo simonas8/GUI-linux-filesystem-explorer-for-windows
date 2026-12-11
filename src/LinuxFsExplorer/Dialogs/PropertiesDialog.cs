@@ -18,7 +18,7 @@ public sealed class PropertiesDialog : Window
     private readonly CancellationTokenSource _cts = new();
     private readonly TextBox _octal = new() { Width = 90 };
     private readonly TextBox _owner = new() { Width = 200 };
-    private readonly CheckBox _recursive = new() { Content = "Apply to all contained files and folders", Margin = new Thickness(0, 8, 0, 0) };
+    private readonly CheckBox _recursive = new() { Content = Loc.T("Apply to all contained files and folders"), Margin = new Thickness(0, 8, 0, 0) };
     private readonly CheckBox[] _bits = new CheckBox[9];
     private readonly TextBlock _sizeText = new() { TextWrapping = TextWrapping.Wrap };
     private readonly Grid _grid = new();
@@ -31,8 +31,8 @@ public sealed class PropertiesDialog : Window
         _fs = fs;
         _entry = entry;
         _writable = writable;
-        Title = $"{entry.Name} Properties";
-        Width = 480;
+        Title = Loc.F("{0} Properties", entry.Name);
+        Width = 530;
         SizeToContent = SizeToContent.Height;
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -46,17 +46,17 @@ public sealed class PropertiesDialog : Window
         head.Children.Add(new TextBlock { Text = entry.Name, FontSize = 16, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 380 });
         root.Children.Add(head);
 
-        _grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(110) });
+        _grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(150) });
         _grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         root.Children.Add(_grid);
 
         // permissions
         root.Children.Add(new Separator { Margin = new Thickness(0, 12, 0, 12) });
-        root.Children.Add(new TextBlock { Text = "Permissions", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 8) });
+        root.Children.Add(new TextBlock { Text = Loc.T("Permissions"), FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 8) });
         var perm = new Grid();
-        for (int c = 0; c < 4; c++) perm.ColumnDefinitions.Add(new ColumnDefinition { Width = c == 0 ? new GridLength(110) : new GridLength(1, GridUnitType.Star) });
+        for (int c = 0; c < 4; c++) perm.ColumnDefinitions.Add(new ColumnDefinition { Width = c == 0 ? new GridLength(150) : new GridLength(1, GridUnitType.Star) });
         for (int r = 0; r < 4; r++) perm.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        string[] cols = { "Read", "Write", "Execute" }, rows = { "Owner", "Group", "Others" };
+        string[] cols = { Loc.T("Read"), Loc.T("Write"), Loc.T("Execute") }, rows = { Loc.T("Owner"), Loc.T("Group"), Loc.T("Others") };
         for (int c = 0; c < 3; c++) Put(perm, new TextBlock { Text = cols[c], Opacity = 0.7 }, 0, c + 1);
         for (int r = 0; r < 3; r++)
         {
@@ -73,27 +73,27 @@ public sealed class PropertiesDialog : Window
         root.Children.Add(perm);
 
         var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
-        row.Children.Add(new TextBlock { Text = "Octal", Width = 110, VerticalAlignment = VerticalAlignment.Center });
+        row.Children.Add(new TextBlock { Text = Loc.T("Octal"), Width = 150, VerticalAlignment = VerticalAlignment.Center });
         _octal.IsEnabled = writable;
         _octal.TextChanged += (_, _) => OctalToBits();
         row.Children.Add(_octal);
         root.Children.Add(row);
 
         var orow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
-        orow.Children.Add(new TextBlock { Text = "Owner:group", Width = 110, VerticalAlignment = VerticalAlignment.Center });
+        orow.Children.Add(new TextBlock { Text = Loc.T("Owner:group"), Width = 150, VerticalAlignment = VerticalAlignment.Center });
         _owner.IsEnabled = writable;
         orow.Children.Add(_owner);
         root.Children.Add(orow);
 
         if (entry.IsDirectory && !entry.IsLink && writable) root.Children.Add(_recursive);
         if (!writable)
-            root.Children.Add(new TextBlock { Text = "The volume is mounted read-only.", Opacity = 0.7, Margin = new Thickness(0, 8, 0, 0) });
+            root.Children.Add(new TextBlock { Text = Loc.T("The volume is mounted read-only."), Opacity = 0.7, Margin = new Thickness(0, 8, 0, 0) });
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 20, 0, 0) };
-        var ok = new Button { Content = "OK", IsDefault = true, MinWidth = 90, Margin = new Thickness(0, 0, 8, 0) };
+        var ok = new Button { Content = Loc.T("OK"), IsDefault = true, MinWidth = 90, Margin = new Thickness(0, 0, 8, 0) };
         ok.Click += async (_, _) => { if (await ApplyAsync()) DialogResult = true; };
-        var cancel = new Button { Content = "Cancel", IsCancel = true, MinWidth = 90, Margin = new Thickness(0, 0, 8, 0) };
-        var apply = new Button { Content = "Apply", MinWidth = 90, IsEnabled = writable };
+        var cancel = new Button { Content = Loc.T("Cancel"), IsCancel = true, MinWidth = 90, Margin = new Thickness(0, 0, 8, 0) };
+        var apply = new Button { Content = Loc.T("Apply"), MinWidth = 90, IsEnabled = writable };
         apply.Click += async (_, _) => await ApplyAsync();
         buttons.Children.Add(ok);
         buttons.Children.Add(cancel);
@@ -125,13 +125,13 @@ public sealed class PropertiesDialog : Window
     private async Task LoadAsync()
     {
         var st = await _fs.StatAsync(_entry.FullPath);
-        AddRow("Type", _entry.TypeName.Length > 0 ? $"{_entry.TypeName} ({st["Type"]})" : st["Type"]);
-        AddRow("Location", LinuxFileSystem.Parent(_entry.FullPath));
-        if (_entry.IsLink) AddRow("Link target", _entry.LinkTarget);
+        AddRow(Loc.T("Type"), _entry.TypeName.Length > 0 ? $"{_entry.TypeName} ({st["Type"]})" : st["Type"]);
+        AddRow(Loc.T("Location"), LinuxFileSystem.Parent(_entry.FullPath));
+        if (_entry.IsLink) AddRow(Loc.T("Link target"), _entry.LinkTarget);
         if (_entry.IsDirectory)
         {
-            _sizeText.Text = "Calculating…";
-            AddRow("Size", _sizeText);
+            _sizeText.Text = Loc.T("Calculating…");
+            AddRow(Loc.T("Size"), _sizeText);
             _ = Task.Run(async () =>
             {
                 try
@@ -144,13 +144,13 @@ public sealed class PropertiesDialog : Window
         }
         else if (long.TryParse(st["Size"], out var size))
         {
-            AddRow("Size", $"{Format.Size(size)} ({size:N0} bytes)");
+            AddRow(Loc.T("Size"), $"{Format.Size(size)} ({size:N0} {Loc.T("bytes")})");
         }
-        AddRow("Modified", Trim(st["Modified"]));
-        AddRow("Accessed", Trim(st["Accessed"]));
-        AddRow("Changed", Trim(st["Changed"]));
-        AddRow("Owner", $"uid {st["Uid"]}, gid {st["Gid"]}  (named \"{st["Owner"]}:{st["Group"]}\" in WSL)");
-        AddRow("Inode / links", $"{st["Inode"]} / {st["Links"]}");
+        AddRow(Loc.T("Modified"), Trim(st["Modified"]));
+        AddRow(Loc.T("Accessed"), Trim(st["Accessed"]));
+        AddRow(Loc.T("Changed"), Trim(st["Changed"]));
+        AddRow(Loc.T("Owner"), $"uid {st["Uid"]}, gid {st["Gid"]}  " + Loc.F("(named \"{0}\" in WSL)", $"{st["Owner"]}:{st["Group"]}"));
+        AddRow(Loc.T("Inode / links"), $"{st["Inode"]} / {st["Links"]}");
 
         _origOctal = st["Octal"].PadLeft(3, '0');
         _origOwner = $"{st["Uid"]}:{st["Gid"]}";
@@ -230,7 +230,7 @@ public sealed class PropertiesDialog : Window
         try { await d.LoadAsync(); }
         catch (Exception ex)
         {
-            MessageBox.Show(owner, ex.Message, "Properties", MessageBoxButton.OK, MessageBoxImage.Error);
+            MessageBox.Show(owner, ex.Message, Loc.T("Properties"), MessageBoxButton.OK, MessageBoxImage.Error);
             return false;
         }
         d.ShowDialog();

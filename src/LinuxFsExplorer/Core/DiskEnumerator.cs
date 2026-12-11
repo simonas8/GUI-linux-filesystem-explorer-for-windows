@@ -166,7 +166,7 @@ public static class DiskEnumerator
                         disk.Partitions.Add(new WinPartition
                         {
                             Number = lp.Index, Offset = lp.Offset, Size = lp.Length,
-                            TypeHint = MbrType(lp.Type) + " (damaged table)",
+                            TypeHint = MbrType(lp.Type), FromDamagedTable = true,
                         });
                 }
             }

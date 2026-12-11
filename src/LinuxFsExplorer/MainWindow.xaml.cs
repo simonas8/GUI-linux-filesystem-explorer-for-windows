@@ -53,7 +53,8 @@ public partial class MainWindow : Window
         _deviceTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
         _deviceTimer.Tick += async (_, _) => { _deviceTimer.Stop(); await RefreshDisksAsync(); };
         HiddenToggle.IsChecked = _settings.ShowHidden;
-        AdminText.Text = DiskEnumerator.IsElevated ? "Administrator" : "";
+        SetupLanguageBox();
+        UpdateAdminText();
         ElevationBanner.Visibility = DiskEnumerator.IsElevated ? Visibility.Collapsed : Visibility.Visible;
         Loaded += OnLoaded;
         Closing += OnClosing;
@@ -80,9 +81,8 @@ public partial class MainWindow : Window
 
         if (pick == null)
         {
-            ShowError("No WSL 2 Linux distribution was found.\n\nGUI Linux Filesystem Explorer for Windows uses the Linux kernel inside WSL 2 to read and write Linux filesystems. " +
-                      "Install one from an administrator terminal:\n\n    wsl --install -d Ubuntu\n\nthen restart this app.");
-            Status("WSL 2 is not available");
+            ShowError(Loc.T("No WSL 2 Linux distribution was found.\n\nGUI Linux Filesystem Explorer for Windows uses the Linux kernel inside WSL 2 to read and write Linux filesystems. Install one from an administrator terminal:\n\n    wsl --install -d Ubuntu\n\nthen restart this app."));
+            Status(Loc.T("WSL 2 is not available"));
             return;
         }
         await StartBackendAsync(pick.Name);
@@ -93,6 +93,38 @@ public partial class MainWindow : Window
         foreach (var a in args.Where(a => !a.StartsWith("--") && File.Exists(a)))
             await MountImagePathAsync(Path.GetFullPath(a), ro);
     }
+
+    // ==================================================================================
+    // Interface language
+    // ==================================================================================
+
+    private void SetupLanguageBox()
+    {
+        LanguageBox.ItemsSource = Loc.Languages;
+        LanguageBox.SelectedItem = Loc.Languages.FirstOrDefault(l => l.Code == Loc.Language) ?? Loc.Languages[0];
+        Loc.Changed += OnLanguageChanged;
+        Closed += (_, _) => Loc.Changed -= OnLanguageChanged;
+    }
+
+    private void LanguageBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (LanguageBox.SelectedItem is not Loc.LanguageInfo lang || lang.Code == Loc.Language) return;
+        Loc.SetLanguage(lang.Code);
+        _settings.Language = lang.Code;
+        _settings.Save();
+    }
+
+    /// <summary>Re-creates every piece of text that was built in code (XAML text updates by itself).</summary>
+    private async void OnLanguageChanged()
+    {
+        UpdateAdminText();
+        foreach (var d in _disks) d.RefreshText();
+        foreach (var v in _dm?.Volumes ?? Enumerable.Empty<MountedVolume>()) v.RefreshText();
+        RebuildTree();
+        if (!_busy) await ReloadAsync(SelectedPaths());
+    }
+
+    private void UpdateAdminText() => AdminText.Text = DiskEnumerator.IsElevated ? Loc.T("Administrator") : "";
 
     private void HomeView_DragOver(object sender, DragEventArgs e)
     {
@@ -109,7 +141,7 @@ public partial class MainWindow : Window
 
     private async Task StartBackendAsync(string distro)
     {
-        await RunBusy($"Starting WSL ({distro})…", async _ =>
+        await RunBusy(Loc.F("Starting WSL ({0})…", distro), async _ =>
         {
             _dm?.Dispose();
             _dm = null;
@@ -124,7 +156,7 @@ public partial class MainWindow : Window
             _settings.Save();
         }, cancellable: false);
         OnDevicesChanged();
-        Status(_dm != null ? $"Ready · WSL distro {distro}" : "WSL backend not running");
+        Status(_dm != null ? Loc.F("Ready · WSL distro {0}", distro) : Loc.T("WSL backend not running"));
     }
 
     private void OnShellExited()
@@ -135,8 +167,9 @@ public partial class MainWindow : Window
         _fs = null;
         OnDevicesChanged();
         NavigateTo(null);
-        ShowError("The WSL session ended unexpectedly" + (lost ? " and all volumes were unmounted" : "") +
-                  ".\nChoose a distro in the status bar to restart it.");
+        ShowError(lost
+            ? Loc.T("The WSL session ended unexpectedly and all volumes were unmounted.\nChoose a distro in the status bar to restart it.")
+            : Loc.T("The WSL session ended unexpectedly.\nChoose a distro in the status bar to restart it."));
     }
 
     private async void DistroBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -193,7 +226,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            Status("Could not list disks: " + ex.Message);
+            Status(Loc.T("Could not list disks:") + " " + ex.Message);
         }
     }
 
@@ -218,20 +251,19 @@ public partial class MainWindow : Window
 
     private async Task MountDiskAsync(WinDisk disk, bool ro)
     {
-        if (_dm == null) { ShowError("The WSL backend is not running."); return; }
+        if (_dm == null) { ShowError(Loc.T("The WSL backend is not running.")); return; }
         if (!DiskEnumerator.IsElevated)
         {
-            if (Ask("Accessing USB sticks and hard drives requires administrator rights.\n\nRestart GUI Linux Filesystem Explorer for Windows as administrator?"))
+            if (Ask(Loc.T("Accessing USB sticks and hard drives requires administrator rights.\n\nRestart GUI Linux Filesystem Explorer for Windows as administrator?")))
                 await RestartElevatedAsync();
             return;
         }
         var winVols = disk.Partitions.Where(p => p.DriveLetter != null).Select(p => p.DriveLetter + ":").ToList();
-        if (!ro && winVols.Count > 0 && !Ask($"This disk also has partitions Windows is using ({string.Join(", ", winVols)}). " +
-                                             "Those stay with Windows; only the Linux partitions are mounted.\n\nContinue?"))
+        if (!ro && winVols.Count > 0 && !Ask(Loc.F("This disk also has partitions Windows is using ({0}). Those stay with Windows; only the Linux partitions are mounted.\n\nContinue?", string.Join(", ", winVols))))
             return;
 
         AttachedDevice? dev = null;
-        await RunBusy($"Mounting {disk.FriendlyName}…", async _ =>
+        await RunBusy(Loc.F("Mounting {0}…", disk.FriendlyName), async _ =>
         {
             dev = await _dm.AttachDiskAsync(disk, ro, new Progress<string>(BusyProgress));
         });
@@ -244,11 +276,11 @@ public partial class MainWindow : Window
 
     private async Task MountImageAsync(bool ro)
     {
-        if (_dm == null) { ShowError("The WSL backend is not running."); return; }
+        if (_dm == null) { ShowError(Loc.T("The WSL backend is not running.")); return; }
         var dlg = new OpenFileDialog
         {
-            Title = ro ? "Mount disk image (read-only)" : "Mount disk image (read & write)",
-            Filter = "Disk images|*.img;*.raw;*.bin;*.dd;*.iso;*.ext2;*.ext3;*.ext4;*.btrfs;*.xfs;*.f2fs;*.squashfs;*.sqfs;*.vhd;*.vhdx;*.image|All files|*.*",
+            Title = ro ? Loc.T("Mount disk image (read-only)") : Loc.T("Mount disk image (read & write)"),
+            Filter = Loc.T("Disk images") + "|*.img;*.raw;*.bin;*.dd;*.iso;*.ext2;*.ext3;*.ext4;*.btrfs;*.xfs;*.f2fs;*.squashfs;*.sqfs;*.vhd;*.vhdx;*.image|" + Loc.T("All files") + "|*.*",
         };
         if (dlg.ShowDialog(this) != true) return;
         await MountImagePathAsync(dlg.FileName, ro);
@@ -260,17 +292,17 @@ public partial class MainWindow : Window
         var ext = Path.GetExtension(path).ToLowerInvariant();
         if (ext is ".vhd" or ".vhdx" && !DiskEnumerator.IsElevated)
         {
-            if (Ask("Attaching VHD/VHDX images requires administrator rights.\n\nRestart GUI Linux Filesystem Explorer for Windows as administrator?"))
+            if (Ask(Loc.T("Attaching VHD/VHDX images requires administrator rights.\n\nRestart GUI Linux Filesystem Explorer for Windows as administrator?")))
                 await RestartElevatedAsync();
             return;
         }
         if (_dm.Devices.Any(d => string.Equals(d.SourcePath, path, StringComparison.OrdinalIgnoreCase)))
         {
-            ShowError("This image is already mounted.");
+            ShowError(Loc.T("This image is already mounted."));
             return;
         }
         AttachedDevice? dev = null;
-        await RunBusy($"Mounting {Path.GetFileName(path)}…", async _ =>
+        await RunBusy(Loc.F("Mounting {0}…", Path.GetFileName(path)), async _ =>
         {
             dev = await _dm.AttachImageAsync(path, ro, new Progress<string>(BusyProgress));
         });
@@ -285,11 +317,11 @@ public partial class MainWindow : Window
         {
             var name = dev.Name;
             _ = DetachQuietAsync(dev);
-            ShowError($"No mountable Linux filesystem was found on \"{name}\".{notes}");
+            ShowError(Loc.F("No mountable Linux filesystem was found on \"{0}\".", name) + notes);
             return;
         }
-        Status($"Mounted {dev.Volumes.Count} volume(s) from {dev.Name}");
-        if (notes.Length > 0) ShowInfo($"Mounted {dev.Volumes.Count} volume(s) from \"{dev.Name}\".{notes}");
+        Status(Loc.F("Mounted {0} volume(s) from {1}", dev.Volumes.Count, dev.Name));
+        if (notes.Length > 0) ShowInfo(Loc.F("Mounted {0} volume(s) from \"{1}\".", dev.Volumes.Count, dev.Name) + notes);
         NavigateTo(dev.Volumes[0].MountPoint);
     }
 
@@ -306,19 +338,19 @@ public partial class MainWindow : Window
     private async Task<bool> EjectAsync(AttachedDevice dev, bool confirm = true)
     {
         if (_dm == null) return false;
-        if (confirm && dev.Volumes.Count > 1 && !Ask($"\"{dev.Name}\" has {dev.Volumes.Count} mounted volumes. Unmount all of them?"))
+        if (confirm && dev.Volumes.Count > 1 && !Ask(Loc.F("\"{0}\" has {1} mounted volumes. Unmount all of them?", dev.Name, dev.Volumes.Count)))
             return false;
         CloseOpenFilesUnder(dev);
-        var ok = await RunBusy($"Unmounting {dev.Name}…", _ => _dm.DetachAsync(dev, force: false), cancellable: false, handleErrors: false,
+        var ok = await RunBusy(Loc.F("Unmounting {0}…", dev.Name), _ => _dm.DetachAsync(dev, force: false), cancellable: false, handleErrors: false,
             onError: async ex =>
             {
-                if (ex is VolumeBusyException && Ask(ex.Message + "\n\nForce unmount now?", MessageBoxImage.Warning))
-                    return await RunBusy($"Unmounting {dev.Name}…", _ => _dm.DetachAsync(dev, force: true), cancellable: false);
+                if (ex is VolumeBusyException && Ask(ex.Message + "\n\n" + Loc.T("Force unmount now?"), MessageBoxImage.Warning))
+                    return await RunBusy(Loc.F("Unmounting {0}…", dev.Name), _ => _dm.DetachAsync(dev, force: true), cancellable: false);
                 if (ex is not VolumeBusyException) ShowError(ex.Message);
                 return false;
             });
         OnDevicesChanged();
-        if (ok) Status($"\"{dev.Name}\" was unmounted. It is now safe to remove.");
+        if (ok) Status(Loc.F("\"{0}\" was unmounted. It is now safe to remove.", dev.Name));
         return ok;
     }
 
@@ -335,7 +367,7 @@ public partial class MainWindow : Window
         if (_dm == null) return;
         try { await _dm.DetachAsync(dev, force: true); } catch { }
         OnDevicesChanged();
-        ShowError($"\"{dev.Name}\" was disconnected unexpectedly ({reason}).\nUnsaved changes on it may be lost. Always unmount before unplugging.");
+        ShowError(Loc.F("\"{0}\" was disconnected unexpectedly ({1}).\nUnsaved changes on it may be lost. Always unmount before unplugging.", dev.Name, reason));
         _ = RefreshDisksAsync();
     }
 
@@ -381,7 +413,7 @@ public partial class MainWindow : Window
             path = path.Length > 1 ? path.TrimEnd('/') : path;
             if (VolumeFor(path) == null)
             {
-                ShowError("Only folders on mounted Linux volumes can be opened here.\n" + path);
+                ShowError(Loc.T("Only folders on mounted Linux volumes can be opened here.") + "\n" + path);
                 return;
             }
         }
@@ -406,8 +438,8 @@ public partial class MainWindow : Window
             FileList.ItemsSource = null;
             EmptyText.Visibility = Visibility.Collapsed;
             UpdateSelectionButtons();
-            Title = "Home - GUI Linux Filesystem Explorer for Windows";
-            Status(_dm == null ? "WSL backend not running" : $"{_dm.Volumes.Count()} volume(s) mounted · WSL distro {_dm.Distro}");
+            Title = Loc.T("Home") + " - GUI Linux Filesystem Explorer for Windows";
+            Status(_dm == null ? Loc.T("WSL backend not running") : Loc.F("{0} volume(s) mounted · WSL distro {1}", _dm.Volumes.Count(), _dm.Distro));
             foreach (var v in _dm?.Volumes ?? Enumerable.Empty<MountedVolume>()) _ = _dm!.RefreshSpaceAsync(v);
             return;
         }
@@ -454,7 +486,7 @@ public partial class MainWindow : Window
         var items = (_sortDesc ? dirsFirst.ThenByDescending(key, cmp) : dirsFirst.ThenBy(key, cmp)).ToList();
 
         FileList.ItemsSource = items;
-        EmptyText.Text = filter.Length > 0 ? "No items match your search." : "This folder is empty.";
+        EmptyText.Text = filter.Length > 0 ? Loc.T("No items match your search.") : Loc.T("This folder is empty.");
         EmptyText.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (reselect != null)
         {
@@ -514,11 +546,11 @@ public partial class MainWindow : Window
 
         if (_path == null)
         {
-            Add("Home", null, true);
+            Add(Loc.T("Home"), null, true);
             return;
         }
         var vol = CurrentVolume;
-        Add("Home", null, false);
+        Add(Loc.T("Home"), null, false);
         if (vol == null) return;
         var rel = _path.Length > vol.MountPoint.Length ? _path[(vol.MountPoint.Length + 1)..] : "";
         var parts = rel.Split('/', StringSplitOptions.RemoveEmptyEntries);
@@ -641,15 +673,15 @@ public partial class MainWindow : Window
     {
         _suppressTreeNav = true;
         NavTree.Items.Clear();
-        var home = MakeTreeItem("\uE80F", "Home", "home");
+        var home = MakeTreeItem("\uE80F", Loc.T("Home"), "home");
         NavTree.Items.Add(home);
         foreach (var v in _dm?.Volumes ?? Enumerable.Empty<MountedVolume>())
         {
             var item = MakeTreeItem(v.Icon, v.DisplayName, v.MountPoint);
-            item.Items.Add(new TreeViewItem { Header = "Loading…", Tag = null });
+            item.Items.Add(new TreeViewItem { Header = Loc.T("Loading…"), Tag = null });
             item.Expanded += TreeItem_Expanded;
             item.IsExpanded = false;
-            var eject = new MenuItem { Header = "Unmount" };
+            var eject = new MenuItem { Header = Loc.T("Unmount") };
             eject.Click += async (_, _) => await EjectAsync(v.Owner);
             var cm = new ContextMenu();
             cm.Items.Add(eject);
@@ -684,7 +716,7 @@ public partial class MainWindow : Window
             {
                 if (s.StartsWith('.') && HiddenToggle.IsChecked != true) continue;
                 var child = MakeTreeItem("folder", s, LinuxFileSystem.Combine(path, s));
-                child.Items.Add(new TreeViewItem { Header = "Loading…", Tag = null });
+                child.Items.Add(new TreeViewItem { Header = Loc.T("Loading…"), Tag = null });
                 child.Expanded += TreeItem_Expanded;
                 item.Items.Add(child);
             }
@@ -722,7 +754,7 @@ public partial class MainWindow : Window
                 var have = node.Items.OfType<TreeViewItem>().FirstOrDefault(t => LinuxFileSystem.NameOf((string)t.Tag) == folders[i]);
                 if (have != null) continue;
                 var child = MakeTreeItem("folder", folders[i], LinuxFileSystem.Combine(path, folders[i]));
-                child.Items.Add(new TreeViewItem { Header = "Loading…", Tag = null });
+                child.Items.Add(new TreeViewItem { Header = Loc.T("Loading…"), Tag = null });
                 child.Expanded += TreeItem_Expanded;
                 node.Items.Insert(Math.Min(i, node.Items.Count), child);
             }
@@ -770,15 +802,15 @@ public partial class MainWindow : Window
         if (_path == null) return;
         var items = (FileList.ItemsSource as IList<FsEntry>)?.Count ?? 0;
         var sel = Selected;
-        var text = $"{items} item{(items == 1 ? "" : "s")}";
+        var text = items == 1 ? Loc.T("1 item") : Loc.F("{0} items", items);
         if (sel.Count > 0)
         {
-            text += $"   ·   {sel.Count} selected";
+            text += "   ·   " + Loc.F("{0} selected", sel.Count);
             var files = sel.Where(s => !s.IsDirectory).ToList();
             if (files.Count > 0) text += $"  {Format.Size(files.Sum(f => f.Size))}";
         }
         var vol = CurrentVolume;
-        if (vol != null) text += $"   ·   {vol.DisplayName} ({vol.FsType}{(vol.ReadOnly ? ", read-only" : "")}) {vol.SpaceText}";
+        if (vol != null) text += $"   ·   {vol.DisplayName} ({vol.FsType}{(vol.ReadOnly ? ", " + Loc.T("read-only") : "")}) {vol.SpaceText}";
         Status(text);
     }
 
@@ -797,11 +829,11 @@ public partial class MainWindow : Window
     {
         if (en.IsDirectory) { await NavigateAsync(en.FullPath); return; }
         if (_fs == null) return;
-        if (!en.IsRegular) { ShowError($"\"{en.Name}\" is a {en.TypeName.ToLowerInvariant()} and cannot be opened."); return; }
-        if (en.Size > 1L << 30 && !Ask($"\"{en.Name}\" is {Format.Size(en.Size)}. It has to be copied to a temporary folder to open it. Continue?"))
+        if (!en.IsRegular) { ShowError(Loc.F("\"{0}\" ({1}) cannot be opened.", en.Name, en.TypeName)); return; }
+        if (en.Size > 1L << 30 && !Ask(Loc.F("\"{0}\" is {1}. It has to be copied to a temporary folder to open it. Continue?", en.Name, Format.Size(en.Size))))
             return;
         string? winFile = null;
-        await RunBusy($"Opening {en.Name}…", async ct => winFile = await _fs.ExportToTempAsync(en.FullPath, ct));
+        await RunBusy(Loc.F("Opening {0}…", en.Name), async ct => winFile = await _fs.ExportToTempAsync(en.FullPath, ct));
         if (winFile == null) return;
         try
         {
@@ -829,10 +861,10 @@ public partial class MainWindow : Window
             try
             {
                 await _fs.WriteBackAsync(winFile, linuxPath);
-                Status($"Saved changes to {LinuxFileSystem.NameOf(linuxPath)} on the Linux volume");
+                Status(Loc.F("Saved changes to {0} on the Linux volume", LinuxFileSystem.NameOf(linuxPath)));
                 if (_path == LinuxFileSystem.Parent(linuxPath)) await ReloadAsync(SelectedPaths());
             }
-            catch (Exception ex) { ShowError("Could not save changes back:\n" + ex.Message); }
+            catch (Exception ex) { ShowError(Loc.T("Could not save changes back:") + "\n" + ex.Message); }
         };
         FileSystemEventHandler h = (_, _) => Dispatcher.InvokeAsync(() => { timer.Stop(); timer.Start(); });
         w.Changed += h;
@@ -862,14 +894,14 @@ public partial class MainWindow : Window
         var rw = CanWrite;
         foreach (var item in cm.Items.OfType<MenuItem>())
         {
-            item.IsEnabled = (item.Header as string) switch
+            item.IsEnabled = (item.Tag as string) switch
             {
-                "Open" => sel == 1,
-                "Copy to Windows…" or "Copy" => sel > 0,
-                "Cut" or "Delete" => sel > 0 && rw,
-                "Rename" => sel == 1 && rw,
-                "Properties" => sel == 1,
-                "Paste" or "New folder" or "New text file" => rw,
+                "open" => sel == 1,
+                "export" or "copy" => sel > 0,
+                "cut" or "delete" => sel > 0 && rw,
+                "rename" => sel == 1 && rw,
+                "properties" => sel == 1,
+                "paste" or "newfolder" or "newfile" => rw,
                 _ => true,
             };
         }
@@ -917,20 +949,20 @@ public partial class MainWindow : Window
     private async void NewFolder_Click(object sender, RoutedEventArgs e)
     {
         if (_fs == null || _path == null || !CanWrite) return;
-        var name = InputDialog.Show(this, "New folder", "Folder name:", UniqueName("New folder"));
+        var name = InputDialog.Show(this, Loc.T("New folder"), Loc.T("Folder name:"), UniqueName(Loc.T("New folder")));
         if (name == null) return;
         string? created = null;
-        await RunBusy("Creating folder…", async _ => created = await _fs.CreateFolderAsync(_path, name), cancellable: false);
+        await RunBusy(Loc.T("Creating folder…"), async _ => created = await _fs.CreateFolderAsync(_path, name), cancellable: false);
         if (created != null) await ReloadAsync(new[] { created });
     }
 
     private async void NewFile_Click(object sender, RoutedEventArgs e)
     {
         if (_fs == null || _path == null || !CanWrite) return;
-        var name = InputDialog.Show(this, "New text file", "File name:", UniqueName("New text file.txt"), selectStem: true);
+        var name = InputDialog.Show(this, Loc.T("New text file"), Loc.T("File name:"), UniqueName(Loc.T("New text file") + ".txt"), selectStem: true);
         if (name == null) return;
         string? created = null;
-        await RunBusy("Creating file…", async _ => created = await _fs.CreateFileAsync(_path, name), cancellable: false);
+        await RunBusy(Loc.T("Creating file…"), async _ => created = await _fs.CreateFileAsync(_path, name), cancellable: false);
         if (created != null) await ReloadAsync(new[] { created });
     }
 
@@ -951,10 +983,10 @@ public partial class MainWindow : Window
     {
         if (_fs == null || !CanWrite || Selected.Count != 1) return;
         var en = Selected[0];
-        var name = InputDialog.Show(this, "Rename", "New name:", en.Name, selectStem: !en.IsDirectory);
+        var name = InputDialog.Show(this, Loc.T("Rename"), Loc.T("New name:"), en.Name, selectStem: !en.IsDirectory);
         if (name == null || name == en.Name) return;
         string? renamed = null;
-        await RunBusy("Renaming…", async _ => renamed = await _fs.RenameAsync(en.FullPath, name), cancellable: false);
+        await RunBusy(Loc.T("Renaming…"), async _ => renamed = await _fs.RenameAsync(en.FullPath, name), cancellable: false);
         if (renamed != null) await ReloadAsync(new[] { renamed });
     }
 
@@ -963,10 +995,10 @@ public partial class MainWindow : Window
         if (_fs == null || !CanWrite) return;
         var sel = Selected;
         if (sel.Count == 0) return;
-        var what = sel.Count == 1 ? $"\"{sel[0].Name}\"" : $"these {sel.Count} items";
-        if (!Ask($"Permanently delete {what}?\n\nLinux volumes have no Recycle Bin. This cannot be undone.", MessageBoxImage.Warning))
+        var question = sel.Count == 1 ? Loc.F("Permanently delete \"{0}\"?", sel[0].Name) : Loc.F("Permanently delete these {0} items?", sel.Count);
+        if (!Ask(question + "\n\n" + Loc.T("Linux volumes have no Recycle Bin. This cannot be undone."), MessageBoxImage.Warning))
             return;
-        await RunBusy($"Deleting {sel.Count} item(s)…", ct => _fs.DeleteAsync(sel.Select(s => s.FullPath).ToList(), ct));
+        await RunBusy(Loc.F("Deleting {0} item(s)…", sel.Count), ct => _fs.DeleteAsync(sel.Select(s => s.FullPath).ToList(), ct));
         await ReloadAsync();
     }
 
@@ -986,7 +1018,7 @@ public partial class MainWindow : Window
             Clipboard.SetDataObject(data, copy: true);
         }
         catch { /* clipboard busy */ }
-        Status($"{paths.Count} item(s) {(cut ? "cut" : "copied")}. Paste in a folder on a Linux volume.");
+        Status(Loc.F(cut ? "{0} item(s) cut. Paste in a folder on a Linux volume." : "{0} item(s) copied. Paste in a folder on a Linux volume.", paths.Count));
     }
 
     private async void Paste_Click(object sender, RoutedEventArgs e)
@@ -1008,7 +1040,7 @@ public partial class MainWindow : Window
             var move = _clipCut;
             var mode = await AskConflictsAsync(src.Where(s => LinuxFileSystem.Parent(s) != _path).Select(LinuxFileSystem.NameOf));
             if (mode == null) return;
-            var ok = await RunBusy($"{(move ? "Moving" : "Copying")} {src.Count} item(s)…",
+            var ok = await RunBusy(Loc.F(move ? "Moving {0} item(s)…" : "Copying {0} item(s)…", src.Count),
                 ct => _fs.CopyWithinAsync(src, _path, move, mode.Value, ct));
             if (move && ok) { _clip.Clear(); try { Clipboard.Clear(); } catch { } }
             await ReloadAsync(src.Select(s => LinuxFileSystem.Combine(_path, LinuxFileSystem.NameOf(s))));
@@ -1026,11 +1058,11 @@ public partial class MainWindow : Window
         if (list.Count == 0) return ConflictMode.Replace;
         var conflicts = await _fs.FindConflictsAsync(list, _path);
         if (conflicts.Count == 0) return ConflictMode.Replace;
-        var shown = string.Join("\n", conflicts.Take(8).Select(c => "  • " + c)) + (conflicts.Count > 8 ? $"\n  … and {conflicts.Count - 8} more" : "");
+        var shown = string.Join("\n", conflicts.Take(8).Select(c => "  • " + c)) + (conflicts.Count > 8 ? "\n  " + Loc.F("… and {0} more", conflicts.Count - 8) : "");
         var r = MessageBox.Show(this,
-            $"The destination already has {conflicts.Count} item(s) with the same name:\n{shown}\n\n" +
-            "Yes = replace them (folders are merged)\nNo = skip them\nCancel = do nothing",
-            "Replace or skip files", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
+            Loc.F("The destination already has {0} item(s) with the same name:", conflicts.Count) + $"\n{shown}\n\n" +
+            Loc.T("Yes = replace them (folders are merged)\nNo = skip them\nCancel = do nothing"),
+            Loc.T("Replace or skip files"), MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
         return r switch { MessageBoxResult.Yes => ConflictMode.Replace, MessageBoxResult.No => ConflictMode.Skip, _ => null };
     }
 
@@ -1039,14 +1071,14 @@ public partial class MainWindow : Window
     private async void ImportFiles_Click(object sender, RoutedEventArgs e)
     {
         if (_path == null || !CanWrite) return;
-        var dlg = new OpenFileDialog { Title = "Add files to the Linux volume", Multiselect = true };
+        var dlg = new OpenFileDialog { Title = Loc.T("Add files to the Linux volume"), Multiselect = true };
         if (dlg.ShowDialog(this) == true) await ImportAsync(dlg.FileNames);
     }
 
     private async void ImportFolder_Click(object sender, RoutedEventArgs e)
     {
         if (_path == null || !CanWrite) return;
-        var dlg = new OpenFolderDialog { Title = "Add folders to the Linux volume", Multiselect = true };
+        var dlg = new OpenFolderDialog { Title = Loc.T("Add folders to the Linux volume"), Multiselect = true };
         if (dlg.ShowDialog(this) == true) await ImportAsync(dlg.FolderNames);
     }
 
@@ -1061,13 +1093,13 @@ public partial class MainWindow : Window
         var vol = CurrentVolume;
         if (vol != null && bytes > 0 && vol.Size > 0 && bytes > vol.Free)
         {
-            ShowError($"Not enough free space: {Format.Size(bytes)} needed, {Format.Size(vol.Free)} free.");
+            ShowError(Loc.F("Not enough free space: {0} needed, {1} free.", Format.Size(bytes), Format.Size(vol.Free)));
             return;
         }
-        var ok = await RunBusy($"Copying {winPaths.Count} item(s) to {LinuxFileSystem.NameOf(dest)}…",
+        var ok = await RunBusy(Loc.F("Copying {0} item(s) to {1}…", winPaths.Count, LinuxFileSystem.NameOf(dest)),
             ct => _fs.ImportAsync(winPaths, dest, mode.Value, ct));
         if (_path == dest) await ReloadAsync(winPaths.Select(p => LinuxFileSystem.Combine(dest, Path.GetFileName(p.TrimEnd('\\')))));
-        if (ok) Status($"Copied {winPaths.Count} item(s) from Windows");
+        if (ok) Status(Loc.F("Copied {0} item(s) from Windows", winPaths.Count));
     }
 
     private async void Export_Click(object sender, RoutedEventArgs e)
@@ -1075,14 +1107,14 @@ public partial class MainWindow : Window
         if (_fs == null) return;
         var sel = SelectedPaths();
         if (sel.Count == 0) return;
-        var dlg = new OpenFolderDialog { Title = "Copy to Windows folder" };
+        var dlg = new OpenFolderDialog { Title = Loc.T("Copy to Windows folder") };
         if (dlg.ShowDialog(this) != true) return;
         var dest = dlg.FolderName;
-        var ok = await RunBusy($"Copying {sel.Count} item(s) to {dest}…", ct => _fs.ExportAsync(sel, dest, ct));
+        var ok = await RunBusy(Loc.F("Copying {0} item(s) to {1}…", sel.Count, dest), ct => _fs.ExportAsync(sel, dest, ct));
         if (ok)
         {
-            Status($"Copied {sel.Count} item(s) to {dest}");
-            if (Ask($"Copied {sel.Count} item(s) to:\n{dest}\n\nOpen that folder?", MessageBoxImage.Information))
+            Status(Loc.F("Copied {0} item(s) to {1}", sel.Count, dest));
+            if (Ask(Loc.F("Copied {0} item(s) to:\n{1}\n\nOpen that folder?", sel.Count, dest), MessageBoxImage.Information))
                 Process.Start(new ProcessStartInfo("explorer.exe", $"\"{dest}\"") { UseShellExecute = true });
         }
     }
@@ -1174,7 +1206,7 @@ public partial class MainWindow : Window
         }
         catch (OperationCanceledException)
         {
-            Status("Cancelled");
+            Status(Loc.T("Cancelled"));
             return false;
         }
         catch (Exception ex)

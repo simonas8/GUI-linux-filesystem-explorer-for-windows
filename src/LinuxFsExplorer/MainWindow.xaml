@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:core="clr-namespace:LinuxFsExplorer.Core"
-        Title="GUI Linux Filesystem Explorer for Windows" Height="780" Width="1240" MinWidth="820" MinHeight="520"
+        Title="GUI Linux Filesystem Explorer for Windows" Height="780" Width="1300" MinWidth="820" MinHeight="520"
         WindowStartupLocation="CenterScreen">
 
     <Window.Resources>
@@ -29,7 +29,7 @@
         <Style x:Key="CmdButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="Padding" Value="9,6" />
+            <Setter Property="Padding" Value="7,6" />
             <Setter Property="Margin" Value="1,0" />
             <Setter Property="MinWidth" Value="0" />
             <Setter Property="MinHeight" Value="0" />
@@ -74,8 +74,8 @@
                         <ProgressBar Value="{Binding UsedPercent, Mode=OneWay}" Maximum="100" Height="5" Margin="0,0,0,4" />
                         <TextBlock Text="{Binding SpaceText}" Style="{StaticResource Secondary}" />
                         <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                            <Button Content="Open" Tag="{Binding}" Click="VolumeOpen_Click" Padding="14,4" Margin="0,0,6,0" />
-                            <Button Content="Unmount" Tag="{Binding}" Click="VolumeEject_Click" Padding="14,4" />
+                            <Button Content="{core:Tr 'Open'}" Tag="{Binding}" Click="VolumeOpen_Click" Padding="14,4" Margin="0,0,6,0" />
+                            <Button Content="{core:Tr 'Unmount'}" Tag="{Binding}" Click="VolumeEject_Click" Padding="14,4" />
                         </StackPanel>
                     </StackPanel>
                 </Grid>
@@ -97,9 +97,9 @@
                         <TextBlock Text="{Binding PartitionSummary}" FontFamily="Cascadia Mono, Consolas" FontSize="11"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
                         <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                            <Button Content="Mount" Tag="{Binding}" Click="DiskMount_Click" IsEnabled="{Binding CanAttach}" Padding="14,4" Margin="0,0,6,0" />
-                            <Button Content="Read-only" Tag="{Binding}" Click="DiskMountRo_Click" IsEnabled="{Binding CanAttach}" Padding="14,4" />
-                            <TextBlock Text="Attached" Margin="10,0,0,0" VerticalAlignment="Center" Style="{StaticResource Secondary}"
+                            <Button Content="{core:Tr 'Mount'}" Tag="{Binding}" Click="DiskMount_Click" IsEnabled="{Binding CanAttach}" Padding="14,4" Margin="0,0,6,0" />
+                            <Button Content="{core:Tr 'Read-only'}" Tag="{Binding}" Click="DiskMountRo_Click" IsEnabled="{Binding CanAttach}" Padding="14,4" />
+                            <TextBlock Text="{core:Tr 'Attached'}" Margin="10,0,0,0" VerticalAlignment="Center" Style="{StaticResource Secondary}"
                                        Visibility="{Binding IsAttached, Converter={StaticResource BoolToVis}}" />
                         </StackPanel>
                     </StackPanel>
@@ -108,20 +108,20 @@
         </DataTemplate>
 
         <ContextMenu x:Key="FileContextMenu">
-            <MenuItem Header="Open" Click="Open_Click" InputGestureText="Enter" FontWeight="SemiBold" />
-            <MenuItem Header="Copy to Windows…" Click="Export_Click" />
+            <MenuItem Header="{core:Tr 'Open'}" Click="Open_Click" Tag="open" InputGestureText="Enter" FontWeight="SemiBold" />
+            <MenuItem Header="{core:Tr 'Copy to Windows…'}" Click="Export_Click" Tag="export" />
             <Separator />
-            <MenuItem Header="Cut" Click="Cut_Click" InputGestureText="Ctrl+X" />
-            <MenuItem Header="Copy" Click="Copy_Click" InputGestureText="Ctrl+C" />
-            <MenuItem Header="Paste" Click="Paste_Click" InputGestureText="Ctrl+V" />
+            <MenuItem Header="{core:Tr 'Cut'}" Click="Cut_Click" Tag="cut" InputGestureText="Ctrl+X" />
+            <MenuItem Header="{core:Tr 'Copy'}" Click="Copy_Click" Tag="copy" InputGestureText="Ctrl+C" />
+            <MenuItem Header="{core:Tr 'Paste'}" Click="Paste_Click" Tag="paste" InputGestureText="Ctrl+V" />
             <Separator />
-            <MenuItem Header="Rename" Click="Rename_Click" InputGestureText="F2" />
-            <MenuItem Header="Delete" Click="Delete_Click" InputGestureText="Del" />
+            <MenuItem Header="{core:Tr 'Rename'}" Click="Rename_Click" Tag="rename" InputGestureText="F2" />
+            <MenuItem Header="{core:Tr 'Delete'}" Click="Delete_Click" Tag="delete" InputGestureText="Del" />
             <Separator />
-            <MenuItem Header="New folder" Click="NewFolder_Click" InputGestureText="Ctrl+Shift+N" />
-            <MenuItem Header="New text file" Click="NewFile_Click" />
+            <MenuItem Header="{core:Tr 'New folder'}" Click="NewFolder_Click" Tag="newfolder" InputGestureText="Ctrl+Shift+N" />
+            <MenuItem Header="{core:Tr 'New text file'}" Click="NewFile_Click" Tag="newfile" />
             <Separator />
-            <MenuItem Header="Properties" Click="Properties_Click" InputGestureText="Alt+Enter" />
+            <MenuItem Header="{core:Tr 'Properties'}" Click="Properties_Click" Tag="properties" InputGestureText="Alt+Enter" />
         </ContextMenu>
     </Window.Resources>
 
@@ -141,16 +141,16 @@
                 <ColumnDefinition Width="260" />
             </Grid.ColumnDefinitions>
             <StackPanel Orientation="Horizontal">
-                <Button x:Name="BackButton" Style="{StaticResource NavButton}" Click="Back_Click" ToolTip="Back (Alt+Left)">
+                <Button x:Name="BackButton" Style="{StaticResource NavButton}" Click="Back_Click" ToolTip="{core:Tr 'Back (Alt+Left)'}">
                     <TextBlock Text="&#xE72B;" Style="{StaticResource Glyph}" />
                 </Button>
-                <Button x:Name="ForwardButton" Style="{StaticResource NavButton}" Click="Forward_Click" ToolTip="Forward (Alt+Right)">
+                <Button x:Name="ForwardButton" Style="{StaticResource NavButton}" Click="Forward_Click" ToolTip="{core:Tr 'Forward (Alt+Right)'}">
                     <TextBlock Text="&#xE72A;" Style="{StaticResource Glyph}" />
                 </Button>
-                <Button x:Name="UpButton" Style="{StaticResource NavButton}" Click="Up_Click" ToolTip="Up (Alt+Up)">
+                <Button x:Name="UpButton" Style="{StaticResource NavButton}" Click="Up_Click" ToolTip="{core:Tr 'Up (Alt+Up)'}">
                     <TextBlock Text="&#xE74A;" Style="{StaticResource Glyph}" />
                 </Button>
-                <Button Style="{StaticResource NavButton}" Click="Refresh_Click" ToolTip="Refresh (F5)">
+                <Button Style="{StaticResource NavButton}" Click="Refresh_Click" ToolTip="{core:Tr 'Refresh (F5)'}">
                     <TextBlock Text="&#xE72C;" Style="{StaticResource Glyph}" />
                 </Button>
             </StackPanel>
@@ -168,64 +168,64 @@
             </Border>
 
             <TextBox x:Name="SearchBox" Grid.Column="2" VerticalContentAlignment="Center" TextChanged="SearchBox_TextChanged"
-                     ToolTip="Filter the current folder" />
-            <TextBlock Grid.Column="2" Text="Search this folder" IsHitTestVisible="False" Margin="12,0,0,0" VerticalAlignment="Center"
+                     ToolTip="{core:Tr 'Filter the current folder'}" />
+            <TextBlock Grid.Column="2" Text="{core:Tr 'Search this folder'}" IsHitTestVisible="False" Margin="12,0,0,0" VerticalAlignment="Center"
                        Foreground="{DynamicResource TextFillColorTertiaryBrush}" x:Name="SearchHint" />
         </Grid>
 
         <!-- Command bar -->
         <Border Grid.Row="1" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}" Padding="8,2,8,6">
             <WrapPanel>
-                <Button x:Name="NewFolderBtn" Style="{StaticResource CmdButton}" Click="NewFolder_Click" ToolTip="New folder (Ctrl+Shift+N)">
-                    <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8F4;" Style="{StaticResource Glyph}" Margin="0,0,6,0" /><TextBlock Text="New folder" /></StackPanel>
+                <Button x:Name="NewFolderBtn" Style="{StaticResource CmdButton}" Click="NewFolder_Click" ToolTip="{core:Tr 'New folder (Ctrl+Shift+N)'}">
+                    <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8F4;" Style="{StaticResource Glyph}" Margin="0,0,6,0" /><TextBlock Text="{core:Tr 'New folder'}" /></StackPanel>
                 </Button>
-                <Button x:Name="ImportBtn" Style="{StaticResource CmdButton}" Click="ImportMenu_Click" ToolTip="Copy files or folders from Windows into this folder">
-                    <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE898;" Style="{StaticResource Glyph}" Margin="0,0,6,0" /><TextBlock Text="Add from Windows" /><TextBlock Text="&#xE70D;" Style="{StaticResource Glyph}" FontSize="10" Margin="6,0,0,0" /></StackPanel>
+                <Button x:Name="ImportBtn" Style="{StaticResource CmdButton}" Click="ImportMenu_Click" ToolTip="{core:Tr 'Copy files or folders from Windows into this folder'}">
+                    <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE898;" Style="{StaticResource Glyph}" Margin="0,0,6,0" /><TextBlock Text="{core:Tr 'Add from Windows'}" /><TextBlock Text="&#xE70D;" Style="{StaticResource Glyph}" FontSize="10" Margin="6,0,0,0" /></StackPanel>
                     <Button.ContextMenu>
                         <ContextMenu>
-                            <MenuItem Header="Files…" Click="ImportFiles_Click" />
-                            <MenuItem Header="Folder…" Click="ImportFolder_Click" />
+                            <MenuItem Header="{core:Tr 'Files…'}" Click="ImportFiles_Click" />
+                            <MenuItem Header="{core:Tr 'Folder…'}" Click="ImportFolder_Click" />
                         </ContextMenu>
                     </Button.ContextMenu>
                 </Button>
-                <Button x:Name="ExportBtn" Style="{StaticResource CmdButton}" Click="Export_Click" ToolTip="Copy the selected items to a Windows folder">
-                    <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE896;" Style="{StaticResource Glyph}" Margin="0,0,6,0" /><TextBlock Text="Copy to Windows" /></StackPanel>
+                <Button x:Name="ExportBtn" Style="{StaticResource CmdButton}" Click="Export_Click" ToolTip="{core:Tr 'Copy the selected items to a Windows folder'}">
+                    <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE896;" Style="{StaticResource Glyph}" Margin="0,0,6,0" /><TextBlock Text="{core:Tr 'Copy to Windows'}" /></StackPanel>
                 </Button>
                 <Border Width="1" Margin="6,6" Background="{DynamicResource DividerStrokeColorDefaultBrush}" />
-                <Button x:Name="CutBtn" Style="{StaticResource CmdButton}" Click="Cut_Click" ToolTip="Cut (Ctrl+X)">
+                <Button x:Name="CutBtn" Style="{StaticResource CmdButton}" Click="Cut_Click" ToolTip="{core:Tr 'Cut (Ctrl+X)'}">
                     <TextBlock Text="&#xE8C6;" Style="{StaticResource Glyph}" />
                 </Button>
-                <Button x:Name="CopyBtn" Style="{StaticResource CmdButton}" Click="Copy_Click" ToolTip="Copy (Ctrl+C)">
+                <Button x:Name="CopyBtn" Style="{StaticResource CmdButton}" Click="Copy_Click" ToolTip="{core:Tr 'Copy (Ctrl+C)'}">
                     <TextBlock Text="&#xE8C8;" Style="{StaticResource Glyph}" />
                 </Button>
-                <Button x:Name="PasteBtn" Style="{StaticResource CmdButton}" Click="Paste_Click" ToolTip="Paste (Ctrl+V) – also pastes files copied in Windows Explorer">
+                <Button x:Name="PasteBtn" Style="{StaticResource CmdButton}" Click="Paste_Click" ToolTip="{core:Tr 'Paste (Ctrl+V) – also pastes files copied in Windows Explorer'}">
                     <TextBlock Text="&#xE77F;" Style="{StaticResource Glyph}" />
                 </Button>
-                <Button x:Name="RenameBtn" Style="{StaticResource CmdButton}" Click="Rename_Click" ToolTip="Rename (F2)">
+                <Button x:Name="RenameBtn" Style="{StaticResource CmdButton}" Click="Rename_Click" ToolTip="{core:Tr 'Rename (F2)'}">
                     <TextBlock Text="&#xE8AC;" Style="{StaticResource Glyph}" />
                 </Button>
-                <Button x:Name="DeleteBtn" Style="{StaticResource CmdButton}" Click="Delete_Click" ToolTip="Delete (Del)">
+                <Button x:Name="DeleteBtn" Style="{StaticResource CmdButton}" Click="Delete_Click" ToolTip="{core:Tr 'Delete (Del)'}">
                     <TextBlock Text="&#xE74D;" Style="{StaticResource Glyph}" />
                 </Button>
-                <Button x:Name="PropertiesBtn" Style="{StaticResource CmdButton}" Click="Properties_Click" ToolTip="Properties and permissions (Alt+Enter)">
+                <Button x:Name="PropertiesBtn" Style="{StaticResource CmdButton}" Click="Properties_Click" ToolTip="{core:Tr 'Properties and permissions (Alt+Enter)'}">
                     <TextBlock Text="&#xE946;" Style="{StaticResource Glyph}" />
                 </Button>
                 <Border Width="1" Margin="6,6" Background="{DynamicResource DividerStrokeColorDefaultBrush}" />
-                <Button Style="{StaticResource CmdButton}" Click="MountImageMenu_Click" ToolTip="Mount a disk image (.img, .iso, .raw, .vhd, .vhdx …)">
-                    <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE7C3;" Style="{StaticResource Glyph}" Margin="0,0,6,0" /><TextBlock Text="Mount image" /><TextBlock Text="&#xE70D;" Style="{StaticResource Glyph}" FontSize="10" Margin="6,0,0,0" /></StackPanel>
+                <Button Style="{StaticResource CmdButton}" Click="MountImageMenu_Click" ToolTip="{core:Tr 'Mount a disk image (.img, .iso, .raw, .vhd, .vhdx …)'}">
+                    <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE7C3;" Style="{StaticResource Glyph}" Margin="0,0,6,0" /><TextBlock Text="{core:Tr 'Mount image'}" /><TextBlock Text="&#xE70D;" Style="{StaticResource Glyph}" FontSize="10" Margin="6,0,0,0" /></StackPanel>
                     <Button.ContextMenu>
                         <ContextMenu>
-                            <MenuItem Header="Mount image (read &amp; write)…" Click="MountImageRw_Click" />
-                            <MenuItem Header="Mount image (read-only)…" Click="MountImageRo_Click" />
+                            <MenuItem Header="{core:Tr 'Mount image (read &amp; write)…'}" Click="MountImageRw_Click" />
+                            <MenuItem Header="{core:Tr 'Mount image (read-only)…'}" Click="MountImageRo_Click" />
                         </ContextMenu>
                     </Button.ContextMenu>
                 </Button>
                 <Button x:Name="OpenInExplorerBtn" Style="{StaticResource CmdButton}" Click="OpenInExplorer_Click"
-                        ToolTip="Open this folder in Windows Explorer (via \\wsl.localhost; access as your WSL user)">
-                    <StackPanel Orientation="Horizontal"><TextBlock Text="&#xEC50;" Style="{StaticResource Glyph}" Margin="0,0,6,0" /><TextBlock Text="Open in Explorer" /></StackPanel>
+                        ToolTip="{core:Tr 'Open this folder in Windows Explorer (through the WSL network share, as your WSL user)'}">
+                    <StackPanel Orientation="Horizontal"><TextBlock Text="&#xEC50;" Style="{StaticResource Glyph}" Margin="0,0,6,0" /><TextBlock Text="{core:Tr 'Open in Explorer'}" /></StackPanel>
                 </Button>
-                <ToggleButton x:Name="HiddenToggle" Margin="4,0" Padding="9,6" Click="HiddenToggle_Click" ToolTip="Show hidden (dot) files" BorderThickness="0">
-                    <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE7B3;" Style="{StaticResource Glyph}" Margin="0,0,6,0" /><TextBlock Text="Hidden items" /></StackPanel>
+                <ToggleButton x:Name="HiddenToggle" Margin="4,0" Padding="7,6" Click="HiddenToggle_Click" ToolTip="{core:Tr 'Show hidden (dot) files'}" BorderThickness="0">
+                    <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE7B3;" Style="{StaticResource Glyph}" Margin="0,0,6,0" /><TextBlock Text="{core:Tr 'Hidden items'}" /></StackPanel>
                 </ToggleButton>
             </WrapPanel>
         </Border>
@@ -247,24 +247,24 @@
                 <!-- Home view -->
                 <ScrollViewer x:Name="HomeView" VerticalScrollBarVisibility="Auto" Padding="20,0,8,16" AllowDrop="True" DragOver="HomeView_DragOver" Drop="HomeView_Drop" Background="Transparent">
                     <StackPanel>
-                        <TextBlock Text="Linux volumes" Style="{StaticResource SectionHeader}" />
+                        <TextBlock Text="{core:Tr 'Linux volumes'}" Style="{StaticResource SectionHeader}" />
                         <ItemsControl x:Name="VolumesList" ItemTemplate="{StaticResource VolumeCard}">
                             <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                         </ItemsControl>
                         <TextBlock x:Name="NoVolumesText" Style="{StaticResource Secondary}" FontSize="13" Margin="0,0,0,4"
-                                   Text="Nothing mounted yet. Mount a disk below or open a disk image." />
+                                   Text="{core:Tr 'Nothing mounted yet. Mount a disk below or open a disk image.'}" />
 
                         <DockPanel Margin="0,18,0,10" LastChildFill="False">
-                            <TextBlock Text="Disks" Style="{StaticResource SectionHeader}" Margin="0" DockPanel.Dock="Left" VerticalAlignment="Center" />
-                            <Button Content="Rescan" Click="RescanDisks_Click" Margin="12,0,0,0" Padding="10,3" DockPanel.Dock="Left" />
+                            <TextBlock Text="{core:Tr 'Disks'}" Style="{StaticResource SectionHeader}" Margin="0" DockPanel.Dock="Left" VerticalAlignment="Center" />
+                            <Button Content="{core:Tr 'Rescan'}" Click="RescanDisks_Click" Margin="12,0,0,0" Padding="10,3" DockPanel.Dock="Left" />
                         </DockPanel>
                         <Border x:Name="ElevationBanner" Style="{StaticResource Card}" Margin="0,0,12,12" HorizontalAlignment="Left" MaxWidth="664"
                                 Background="{DynamicResource SystemFillColorCautionBackgroundBrush}">
                             <DockPanel>
-                                <Button Content="Restart as administrator" Click="Elevate_Click" DockPanel.Dock="Right" Margin="12,0,0,0" VerticalAlignment="Center" Padding="12,5" />
+                                <Button Content="{core:Tr 'Restart as administrator'}" Click="Elevate_Click" DockPanel.Dock="Right" Margin="12,0,0,0" VerticalAlignment="Center" Padding="12,5" />
                                 <TextBlock TextWrapping="Wrap" VerticalAlignment="Center">
-                                    <Run FontWeight="SemiBold">Administrator rights are needed for USB sticks and hard drives.</Run>
-                                    <LineBreak /><Run>Disk images (.img, .iso, …) work without them.</Run>
+                                    <Run FontWeight="SemiBold" Text="{core:Tr 'Administrator rights are needed for USB sticks and hard drives.'}" />
+                                    <LineBreak /><Run Text="{core:Tr 'Disk images (.img, .iso, …) work without them.'}" />
                                 </TextBlock>
                             </DockPanel>
                         </Border>
@@ -272,17 +272,17 @@
                             <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                         </ItemsControl>
                         <TextBlock x:Name="DisksHint" Style="{StaticResource Secondary}" FontSize="12" Margin="0,0,0,4" MaxWidth="660" HorizontalAlignment="Left"
-                                   Text="Mounting attaches the whole disk to WSL and mounts every Linux partition on it (ext2/3/4, btrfs, xfs, f2fs …). Partitions Windows already uses (NTFS, FAT, exFAT) are left alone. Always unmount before unplugging." />
+                                   Text="{core:Tr 'Mounting attaches the whole disk to WSL and mounts every Linux partition on it (ext2/3/4, btrfs, xfs, f2fs …). Partitions Windows already uses (NTFS, FAT, exFAT) are left alone. Always unmount before unplugging.'}" />
 
-                        <TextBlock Text="Disk images" Style="{StaticResource SectionHeader}" />
+                        <TextBlock Text="{core:Tr 'Disk images'}" Style="{StaticResource SectionHeader}" />
                         <StackPanel Orientation="Horizontal">
                             <Button Click="MountImageRw_Click" Padding="14,6" Margin="0,0,8,0">
-                                <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE7C3;" Style="{StaticResource Glyph}" Margin="0,0,8,0" /><TextBlock Text="Mount disk image…" /></StackPanel>
+                                <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE7C3;" Style="{StaticResource Glyph}" Margin="0,0,8,0" /><TextBlock Text="{core:Tr 'Mount disk image…'}" /></StackPanel>
                             </Button>
-                            <Button Content="Mount read-only…" Click="MountImageRo_Click" Padding="14,6" />
+                            <Button Content="{core:Tr 'Mount read-only…'}" Click="MountImageRo_Click" Padding="14,6" />
                         </StackPanel>
                         <TextBlock Style="{StaticResource Secondary}" Margin="0,8,0,0" MaxWidth="660" HorizontalAlignment="Left"
-                                   Text="Raw images (.img .raw .bin .dd .iso .ext4 …) with or without a partition table. VHD/VHDX need administrator rights." />
+                                   Text="{core:Tr 'Raw images (.img .raw .bin .dd .iso .ext4 …) with or without a partition table. VHD/VHDX need administrator rights.'}" />
                     </StackPanel>
                 </ScrollViewer>
 
@@ -302,7 +302,7 @@
                     <ListView.View>
                         <GridView>
                             <GridViewColumn Width="340">
-                                <GridViewColumnHeader Content="Name" Tag="Name" Click="Header_Click" HorizontalContentAlignment="Left" />
+                                <GridViewColumnHeader Content="{core:Tr 'Name'}" Tag="Name" Click="Header_Click" HorizontalContentAlignment="Left" />
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate DataType="{x:Type core:FsEntry}">
                                         <StackPanel Orientation="Horizontal" Opacity="{Binding Opacity}">
@@ -312,32 +312,32 @@
                                     </DataTemplate>
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>
-                            <GridViewColumn Width="150">
-                                <GridViewColumnHeader Content="Date modified" Tag="Modified" Click="Header_Click" HorizontalContentAlignment="Left" />
+                            <GridViewColumn Width="210">
+                                <GridViewColumnHeader Content="{core:Tr 'Date modified'}" Tag="Modified" Click="Header_Click" HorizontalContentAlignment="Left" />
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate><TextBlock Text="{Binding ModifiedText}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" /></DataTemplate>
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>
                             <GridViewColumn Width="150">
-                                <GridViewColumnHeader Content="Type" Tag="Type" Click="Header_Click" HorizontalContentAlignment="Left" />
+                                <GridViewColumnHeader Content="{core:Tr 'Type'}" Tag="Type" Click="Header_Click" HorizontalContentAlignment="Left" />
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate><TextBlock Text="{Binding TypeName}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextFillColorSecondaryBrush}" /></DataTemplate>
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>
                             <GridViewColumn Width="100">
-                                <GridViewColumnHeader Content="Size" Tag="Size" Click="Header_Click" HorizontalContentAlignment="Right" />
+                                <GridViewColumnHeader Content="{core:Tr 'Size'}" Tag="Size" Click="Header_Click" HorizontalContentAlignment="Right" />
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate><TextBlock Text="{Binding SizeText}" TextAlignment="Right" Foreground="{DynamicResource TextFillColorSecondaryBrush}" /></DataTemplate>
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>
                             <GridViewColumn Width="110">
-                                <GridViewColumnHeader Content="Permissions" Tag="Mode" Click="Header_Click" HorizontalContentAlignment="Left" />
+                                <GridViewColumnHeader Content="{core:Tr 'Permissions'}" Tag="Mode" Click="Header_Click" HorizontalContentAlignment="Left" />
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate><TextBlock Text="{Binding Mode}" FontFamily="Cascadia Mono, Consolas" Foreground="{DynamicResource TextFillColorSecondaryBrush}" /></DataTemplate>
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>
                             <GridViewColumn Width="130">
-                                <GridViewColumnHeader Content="Owner" Tag="Owner" Click="Header_Click" HorizontalContentAlignment="Left" />
+                                <GridViewColumnHeader Content="{core:Tr 'Owner'}" Tag="Owner" Click="Header_Click" HorizontalContentAlignment="Left" />
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate><TextBlock Text="{Binding OwnerText}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" /></DataTemplate>
                                 </GridViewColumn.CellTemplate>
@@ -345,7 +345,7 @@
                         </GridView>
                     </ListView.View>
                 </ListView>
-                <TextBlock x:Name="EmptyText" Text="This folder is empty." Visibility="Collapsed" IsHitTestVisible="False"
+                <TextBlock x:Name="EmptyText" Text="{core:Tr 'This folder is empty.'}" Visibility="Collapsed" IsHitTestVisible="False"
                            HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,60,0,0" Style="{StaticResource Secondary}" FontSize="13" />
 
                 <!-- Busy overlay -->
@@ -353,10 +353,10 @@
                     <Border Style="{StaticResource Card}" Background="{DynamicResource SolidBackgroundFillColorBaseBrush}"
                             HorizontalAlignment="Center" VerticalAlignment="Center" Padding="24,20" MinWidth="340" Margin="0">
                         <StackPanel>
-                            <TextBlock x:Name="BusyText" Text="Working…" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" MaxWidth="420" />
+                            <TextBlock x:Name="BusyText" Text="{core:Tr 'Working…'}" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" MaxWidth="420" />
                             <TextBlock x:Name="BusyDetail" Style="{StaticResource Secondary}" Margin="0,4,0,0" MaxWidth="420" />
                             <ProgressBar IsIndeterminate="True" Height="4" Margin="0,14,0,0" />
-                            <Button x:Name="BusyCancel" Content="Cancel" HorizontalAlignment="Right" Margin="0,14,0,0" Padding="16,4" Click="BusyCancel_Click" />
+                            <Button x:Name="BusyCancel" Content="{core:Tr 'Cancel'}" HorizontalAlignment="Right" Margin="0,14,0,0" Padding="16,4" Click="BusyCancel_Click" />
                         </StackPanel>
                     </Border>
                 </Border>
@@ -368,7 +368,10 @@
             <DockPanel>
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
                     <TextBlock x:Name="AdminText" Style="{StaticResource Secondary}" VerticalAlignment="Center" Margin="0,0,14,0" />
-                    <TextBlock Text="WSL distro:" Style="{StaticResource Secondary}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                    <TextBlock Text="&#xE774;" Style="{StaticResource Glyph}" FontSize="14" Margin="0,0,6,0" Opacity="0.75" ToolTip="Language · Γλώσσα" />
+                    <ComboBox x:Name="LanguageBox" MinWidth="110" Padding="8,2" Margin="0,0,16,0" ToolTip="Language · Γλώσσα"
+                              AutomationProperties.Name="Language" SelectionChanged="LanguageBox_SelectionChanged" />
+                    <TextBlock Text="{core:Tr 'WSL distro:'}" Style="{StaticResource Secondary}" VerticalAlignment="Center" Margin="0,0,6,0" />
                     <ComboBox x:Name="DistroBox" MinWidth="200" SelectionChanged="DistroBox_SelectionChanged" Padding="8,2" />
                 </StackPanel>
                 <TextBlock x:Name="StatusText" VerticalAlignment="Center" FontSize="12" TextTrimming="CharacterEllipsis" />

@@ -35,9 +35,9 @@ public sealed class LinuxFileSystem(DeviceManager dm)
     public static void ValidateName(string name)
     {
         if (string.IsNullOrWhiteSpace(name) || name is "." or ".." || name.Contains('/') || name.Contains('\0'))
-            throw new ArgumentException("A name cannot be empty, \".\" or \"..\", or contain \"/\".");
+            throw new ArgumentException(Loc.T("A name cannot be empty, \".\" or \"..\", or contain \"/\"."));
         if (Encoding.UTF8.GetByteCount(name) > 255)
-            throw new ArgumentException("The name is too long (max 255 bytes).");
+            throw new ArgumentException(Loc.T("The name is too long (max 255 bytes)."));
     }
 
     public async Task<List<FsEntry>> ListAsync(string dir, CancellationToken ct = default)
@@ -128,7 +128,7 @@ public sealed class LinuxFileSystem(DeviceManager dm)
         {
             var t = s.TrimEnd('/');
             if (destDir == t || destDir.StartsWith(t + "/", StringComparison.Ordinal))
-                throw new InvalidOperationException($"Cannot {(move ? "move" : "copy")} \"{NameOf(s)}\" into itself.");
+                throw new InvalidOperationException(Loc.F(move ? "Cannot move \"{0}\" into itself." : "Cannot copy \"{0}\" into itself.", NameOf(s)));
         }
         var sb = new StringBuilder("rc=0\n");
         foreach (var s in sources)
@@ -166,7 +166,7 @@ public sealed class LinuxFileSystem(DeviceManager dm)
     {
         winPath = Path.GetFullPath(winPath);
         if (winPath.StartsWith(@"\\", StringComparison.Ordinal))
-            throw new NotSupportedException("Network paths are not supported. Copy the files to a local drive first.");
+            throw new NotSupportedException(Loc.T("Network paths are not supported. Copy the files to a local drive first."));
         var drive = char.ToLowerInvariant(winPath[0]);
         var r = await Shell.RunCheckedAsync("Converting path", $$"""
             root=$(wslpath -u {{Q(drive + @":\")}} 2>/dev/null) || root=/mnt/{{drive}}/
@@ -252,14 +252,14 @@ public sealed class LinuxFileSystem(DeviceManager dm)
     public Task SetPermissionsAsync(string path, string octal, bool recursive)
     {
         if (!System.Text.RegularExpressions.Regex.IsMatch(octal, "^[0-7]{3,4}$"))
-            throw new ArgumentException("Permissions must be an octal number such as 644 or 0755.");
+            throw new ArgumentException(Loc.T("Permissions must be an octal number such as 644 or 0755."));
         return Shell.RunCheckedAsync("Changing permissions", $"chmod {(recursive ? "-R " : "")}{octal} -- {Q(path)}");
     }
 
     public Task SetOwnerAsync(string path, string owner, bool recursive)
     {
         if (!System.Text.RegularExpressions.Regex.IsMatch(owner, @"^[A-Za-z0-9_.\-]+(:[A-Za-z0-9_.\-]+)?$"))
-            throw new ArgumentException("Owner must look like user, user:group, or uid:gid.");
+            throw new ArgumentException(Loc.T("Owner must look like user, user:group, or uid:gid."));
         return Shell.RunCheckedAsync("Changing owner", $"chown {(recursive ? "-R " : "")}{owner} -- {Q(path)}");
     }
 

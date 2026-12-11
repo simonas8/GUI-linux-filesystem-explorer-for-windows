@@ -50,8 +50,8 @@ public sealed class HandleBlockDevice : IBlockDevice
         {
             var err = Marshal.GetLastWin32Error();
             h.Dispose();
-            if (err == 5) throw new UnauthorizedAccessException($"Access to {path} was denied. Run GUI Linux Filesystem Explorer for Windows as administrator.");
-            throw new Win32Exception(err, $"Cannot open {path}");
+            if (err == 5) throw new UnauthorizedAccessException(Loc.F("Access to {0} was denied. Run GUI Linux Filesystem Explorer for Windows as administrator.", path));
+            throw new Win32Exception(err, Loc.F("Cannot open {0}", path));
         }
 
         long length;
@@ -59,7 +59,7 @@ public sealed class HandleBlockDevice : IBlockDevice
         {
             var err = Marshal.GetLastWin32Error();
             h.Dispose();
-            throw new Win32Exception(err, $"Cannot query size of {path}");
+            throw new Win32Exception(err, Loc.F("Cannot query size of {0}", path));
         }
 
         int sector = 512;

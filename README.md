@@ -76,6 +76,8 @@ dotnet publish src\LinuxFsExplorer -c Release -r win-x64 --self-contained -p:Pub
   written back to the Linux volume (keeping the file's owner and permissions).
 - **Properties**: size, times, inode, owner; edit permissions (checkboxes or octal) and
   owner:group, optionally recursively.
+- **Clone**: image → disk, disk → disk, disk → image or image → image, with a **new size for each
+  volume**, and backups that are **compressed while they are made**. See [Cloning](#cloning).
 - **Safe removal**: "Unmount" syncs and detaches; busy volumes are reported with the processes
   using them. Unmounting happens automatically on exit.
 - Files copied from Windows get mode 644/755 and the owner of the destination folder, so they
@@ -83,6 +85,52 @@ dotnet publish src\LinuxFsExplorer -c Release -r win-x64 --self-contained -p:Pub
 
 Keyboard: Enter, Backspace, Alt+←/→/↑, F2, Del, F5, Ctrl+C/X/V/A, Ctrl+L, Ctrl+F,
 Ctrl+Shift+N, Alt+Enter.
+
+## Cloning
+
+Use **Clone…** on a disk, or **Clone image…** on the Home page. Choose where to copy from and to, then
+set the size of each volume by typing it, with the slider, or with **Max**. The limits follow the
+target: a volume can never be made larger than what is still free on it, and enlarging one volume
+lowers the maximum of the others. For an image file, you also choose the size of the image, up to
+the free space where it is saved.
+
+- **Can be enlarged**: ext2/3/4, btrfs, XFS, f2fs and FAT32. ext, btrfs, XFS and f2fs need their usual
+  tools in the WSL distro (`e2fsprogs`, `btrfs-progs`, `xfsprogs`, `f2fs-tools`); the window says so when
+  one is missing. Everything else (NTFS, exFAT, FAT12/16, swap, LUKS, LVM, boot loader areas) is copied at its
+  current size. Volumes cannot be made smaller.
+- **Partition tables**: MBR (with logical partitions) and GPT are rewritten for the new sizes. Non-standard
+  MBRs keep their signature. A layout the app does not fully understand is copied exactly, without resizing.
+- **The source is only opened for reading**, and the Windows system disk can be neither source nor target.
+- **Everything on a target disk is erased**, after a confirmation that names the disk. The copy is then read back
+  and compared, and each enlarged filesystem is checked. The partition table is written last, so a
+  cancelled or failed copy is not mistaken for a good one.
+- If a drive is in use, the app asks before taking it from other programs. WSL keeps hard drives
+  open while it runs, so this is normal for them. The drive then disappears from `/mnt` in WSL until
+  you run `wsl --shutdown`.
+- The copy has the same disk and filesystem IDs as the original. Windows may show only one of the two while
+  both are plugged in.
+- Disks with different sector sizes (512 and 4096 bytes) cannot be cloned to each other.
+- VHD/VHDX files: attach them in Windows first (double-click), then choose them as a disk.
+
+### Compressed images
+
+When you copy to an image, **Compression** offers zstd, gzip and xz. The image is compressed while the source is
+read, so a full-size file is never written, and the finished file is read back from the drive, unpacked in memory and
+compared. To restore it, choose the compressed file under **Copy from**; it is unpacked on the way to the disk.
+
+| | File | 11.6 GB card | 14.6 GB card, full of games | Speed |
+|---|---|---|---|---|
+| zstd | `.img.zst` | 3.8 GB | 11.0 GB | fast |
+| gzip | `.img.gz` | 4.2 GB | 11.5 GB | fast; opens in most programs |
+| xz | `.img.xz` | 3.0 GB | 10.7 GB | slow; uses `xz` in the WSL distro (`xz-utils`) |
+
+- Volumes keep their size in a compressed image. Choose new sizes when you restore it.
+- Unused space after the last volume is left out.
+- The final size is not known beforehand. If the drive fills up, copying stops and the unfinished file is deleted.
+- The files are standard: 7-Zip, `zstd`, `gzip` and `xz` unpack them to a raw image.
+- The app restores compressed images it made itself. They are stored in independent pieces with an index, which files
+  made by other programs usually lack: decompress those first.
+- Compressed images cannot be mounted to browse their files.
 
 ## Notes & limitations
 
@@ -93,7 +141,7 @@ Ctrl+Shift+N, Alt+Enter.
   through a loop device at that offset. Nothing is written to the table.
 - LVM, LUKS-encrypted and RAID members are detected but not mounted.
 - qcow2/vmdk/vdi images must be converted to raw first (`qemu-img convert -O raw`);
-  compressed images must be decompressed.
+  compressed images cannot be mounted (see [Compressed images](#compressed-images) for restoring them).
 - "Open in Explorer" opens `\\wsl.localhost\<distro>\mnt\wsl\lfx\…`. Access there runs as
   your normal WSL user, so root-owned folders may be read-only in Windows Explorer; the app
   itself always works as root.
@@ -110,6 +158,11 @@ writes back, deletes and unmounts:
 LinuxFsExplorer.exe --selftest C:\path\to\test.img   # writes test.img.selftest.log, exit code 0 = pass
 LinuxFsExplorer.exe --selftest-disk 13               # physical disk 13, READ-ONLY (admin); log in %TEMP%
 LinuxFsExplorer.exe --selftest-disk 13 --rw          # also write tests (creates and deletes a test folder)
+LinuxFsExplorer.exe --selftest-clone a.img b.img --size 3000 2=300 3=max
+                                                     # clone a.img to a 3000 MB image; volume 2 gets 300 MB, 3 the rest
+LinuxFsExplorer.exe --selftest-clone a.img b.img.zst  # compressed backup (.zst, .gz or .xz); also works as the source
+LinuxFsExplorer.exe --selftest-clone-window a.img b.img C:\folder el
+                                                     # the same through the clone window, with screenshots (en or el)
 $env:LFX_SELFTEST_BIG_MB=300                          # optional: also copy a 300 MB file both ways and compare SHA-256
 ```
 
@@ -117,6 +170,14 @@ Measured on the development machine (1 GB ext4 image on SSD, WSL kernel 6.18):
 about **130 MB/s writing** and **115 MB/s reading** through the NBD bridge. `e2fsck -f` reported
 the filesystems clean after all tests. Mounting a real USB stick (14.6 GB, non-standard MBR with FAT
 and ext4 partitions) was tested read-only.
+
+`--selftest-clone` also accepts `disk:N`, but as a target only for virtual (VHD) disks, so a test cannot erase a
+real one. Cloning was tested with images, virtual disks and a 256 GB SD card in a USB reader: the image of a full
+16 GB ArkOS card (non-standard MBR) was cloned to it with the FAT32 volume enlarged from 12.9 to 231.4 GB, and all 34,163
+files matched afterwards. Enlarging ext4, btrfs, XFS and f2fs, and cloning straight from one disk to another, have only
+been tested with images and virtual disks. Two real card images were compressed and restored in all three formats with
+identical checksums. An xz backup made straight from a 16 GB card was also restored to a physical 256 GB card: all volumes
+came back identical. Enlarging volumes while restoring a compressed image has only been tested with images and virtual disks.
 
 ## Project layout
 
@@ -128,10 +189,12 @@ src/LinuxFsExplorer/
   Core/LinuxFileSystem.cs  file operations (as root inside WSL)
   Core/WslShell.cs         persistent, byte-exact root bash session
   Core/DiskEnumerator.cs   Windows disks/partitions (WMI) + superblock sniffing
+  Core/Clone/              cloning: read layout, plan sizes, copy + verify, expand, write table, compressed images
   Scripts/nbd_bridge.py    kernel NBD attach (runs in WSL)
   MainWindow.xaml(.cs)     Explorer UI (WPF, Windows 11 Fluent theme)
-  Dialogs/                 rename/new-item and Properties dialogs
+  Dialogs/                 rename/new-item, Properties and Clone dialogs
   SelfTest.cs              headless end-to-end test
+  CloneSelfTest.cs, CloneWindowTest.cs   the same for cloning
 ```
 
 ## License

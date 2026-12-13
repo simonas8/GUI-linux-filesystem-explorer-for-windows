@@ -309,6 +309,29 @@ public partial class MainWindow : Window
         if (dev != null) AfterAttach(dev);
     }
 
+    private async void DiskClone_Click(object sender, RoutedEventArgs e) => await CloneAsync((WinDisk)((FrameworkElement)sender).Tag);
+    private async void CloneImage_Click(object sender, RoutedEventArgs e) => await CloneAsync(null);
+
+    /// <summary>Opens the clone window. Images need no special rights, disks do.</summary>
+    private async Task CloneAsync(WinDisk? source)
+    {
+        if (_busy) return;
+        if (!DiskEnumerator.IsElevated)
+        {
+            if (Ask(source != null
+                    ? Loc.T("Accessing USB sticks and hard drives requires administrator rights.\n\nRestart GUI Linux Filesystem Explorer for Windows as administrator?")
+                    : Loc.T("Cloning to or from a disk requires administrator rights. Without them, only image files can be used.\n\nRestart GUI Linux Filesystem Explorer for Windows as administrator?")))
+            {
+                await RestartElevatedAsync();
+                return;
+            }
+            if (source != null) return;
+        }
+        await RefreshDisksAsync();
+        new CloneWindow(_dm, _disks, source, d => EjectAsync(d, confirm: false)) { Owner = this }.ShowDialog();
+        await RefreshDisksAsync();
+    }
+
     private void AfterAttach(AttachedDevice dev)
     {
         OnDevicesChanged();

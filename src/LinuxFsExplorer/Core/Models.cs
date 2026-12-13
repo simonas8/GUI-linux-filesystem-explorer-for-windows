@@ -42,6 +42,7 @@ public sealed class WinDisk : Observable
 
     public bool IsProtected => IsSystem || IsBoot;
     public bool CanAttach => !IsProtected && !IsAttached;
+    public bool CanClone => !IsProtected && Size > 0;
     public bool HasLinuxPartition => Partitions.Exists(p => p.LooksLinux);
     public string Icon => IsRemovable ? "" : "";
     public string Title => $"{FriendlyName}";

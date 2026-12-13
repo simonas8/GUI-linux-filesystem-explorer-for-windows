@@ -12,7 +12,7 @@ using System.Threading.Tasks;
 
 namespace LinuxFsExplorer.Core;
 
-public sealed class VolumeBusyException(string message) : Exception(message);
+public sealed class VolumeBusyException(string message, Exception? cause = null) : Exception(message, cause);
 
 /// <summary>
 /// Connects Windows block sources (physical disks, image files) to the WSL2 kernel via NBD,
@@ -106,10 +106,7 @@ public sealed partial class DeviceManager : IDisposable
         var ext = Path.GetExtension(path).ToLowerInvariant();
         if (ext is ".vhd" or ".vhdx")
             return await AttachVhdAsync(path, readOnly, progress);
-        if (ext is ".qcow2" or ".qcow" or ".vmdk" or ".vdi")
-            throw new NotSupportedException(Loc.F("{0} images are not raw disk images. Convert first, e.g.:", ext) + $"\n  qemu-img convert -O raw image{ext} image.img");
-        if (ext is ".xz" or ".gz" or ".zst" or ".bz2" or ".zip" or ".7z")
-            throw new NotSupportedException(Loc.T("Compressed images must be decompressed first."));
+        RequireRawImage(path);
 
         progress?.Report(Loc.T("Opening image…"));
         var blk = HandleBlockDevice.OpenImage(path, readOnly);
@@ -121,6 +118,20 @@ public sealed partial class DeviceManager : IDisposable
             ReadOnly = readOnly,
         };
         return await AttachAsync(dev, blk, skipWindowsFs: false, progress);
+    }
+
+    /// <summary>Throws, with advice, for image formats that are not plain sectors.</summary>
+    internal static void RequireRawImage(string path, bool allowCompressed = false)
+    {
+        var ext = Path.GetExtension(path).ToLowerInvariant();
+        if (ext is ".vhd" or ".vhdx")
+            throw new NotSupportedException(Loc.T("VHD/VHDX files cannot be cloned directly. Double-click the file in Windows to attach it, then choose it as a disk."));
+        if (ext is ".qcow2" or ".qcow" or ".vmdk" or ".vdi")
+            throw new NotSupportedException(Loc.F("{0} images are not raw disk images. Convert first, e.g.:", ext) + $"\n  qemu-img convert -O raw image{ext} image.img");
+        if (ext is ".bz2" or ".zip" or ".7z")
+            throw new NotSupportedException(Loc.T("Compressed images must be decompressed first."));
+        if (!allowCompressed && Clone.ImageCompressionInfo.FromName(path) != Clone.ImageCompression.None)
+            throw new NotSupportedException(Loc.T("Compressed images cannot be opened here. Copy them back to a disk or to a plain image with Clone image…, or decompress them first."));
     }
 
     private async Task<AttachedDevice> AttachVhdAsync(string path, bool readOnly, IProgress<string>? progress)
@@ -154,57 +165,127 @@ public sealed partial class DeviceManager : IDisposable
         }
     }
 
+    /// <summary>Serves a Windows block source to the kernel as /dev/nbdX, without looking at its contents.</summary>
+    private async Task ConnectAsync(AttachedDevice dev, IBlockDevice blk, IProgress<string>? progress)
+    {
+        dev.Block = blk;
+        progress?.Report(Loc.T("Connecting to WSL…"));
+        var nbd = (await Shell.RunCheckedAsync("Finding a free NBD device", """
+            for d in /sys/block/nbd*; do
+              [ -e "$d/pid" ] && continue
+              echo "/dev/${d##*/}"; exit 0
+            done
+            echo "All NBD devices are in use" >&2; exit 1
+            """)).Text.Trim();
+        dev.NbdDevice = nbd;
+
+        var bs = Math.Clamp(blk.SectorSize, 512, 4096);
+        var psi = Wsl.StartInfo(Distro, "python3", BridgePath, nbd,
+            (blk.Length / bs * bs).ToString(), bs.ToString(), dev.ReadOnly ? "1" : "0");
+        var proc = Process.Start(psi) ?? throw new InvalidOperationException("Could not start wsl.exe");
+        dev.Bridge = proc;
+
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var bridgeLog = new StringBuilder();
+        proc.ErrorDataReceived += (_, e) =>
+        {
+            if (e.Data == null) return;
+            lock (bridgeLog) bridgeLog.AppendLine(e.Data);
+            if (e.Data.Contains("LFX-NBD-READY")) ready.TrySetResult();
+        };
+        proc.EnableRaisingEvents = true;
+        proc.Exited += (_, _) =>
+        {
+            string log;
+            lock (bridgeLog) log = bridgeLog.ToString();
+            ready.TrySetException(new InvalidOperationException(Loc.T("The NBD bridge exited:") + "\n" + log));
+        };
+        proc.BeginErrorReadLine();
+
+        dev.Server = new NbdServer(blk, proc.StandardOutput.BaseStream, proc.StandardInput.BaseStream);
+        dev.ServerThread = dev.Server.Start(err => OnServerStopped(dev, err));
+
+        await ready.Task.WaitAsync(TimeSpan.FromSeconds(30));
+
+        // Wait for the kernel to bring the device up.
+        await Shell.RunCheckedAsync("Starting the NBD device", $$"""
+            for i in $(seq 1 100); do [ -e /sys/block/{{Path.GetFileName(nbd)}}/pid ] && exit 0; sleep 0.1; done
+            echo "Timed out waiting for {{nbd}}" >&2; exit 1
+            """);
+    }
+
+    /// <summary>
+    /// Runs <paramref name="work"/> with the source connected as /dev/nbdX but nothing mounted, then
+    /// disconnects it and closes <paramref name="blk"/>.
+    /// </summary>
+    internal async Task WithRawDeviceAsync(IBlockDevice blk, Func<string, Task> work)
+    {
+        // Stopping: a lost device surfaces as an error in "work", not as a lost mount.
+        var dev = new AttachedDevice { Name = blk.Description, ReadOnly = blk.ReadOnly, Stopping = true };
+        await _attachGate.WaitAsync();
+        try
+        {
+            try { await ConnectAsync(dev, blk, null); }
+            catch
+            {
+                await TeardownAsync(dev, force: true, quiet: true);
+                throw;
+            }
+        }
+        finally
+        {
+            _attachGate.Release();
+        }
+        try { await work(dev.NbdDevice); }
+        finally { await TeardownAsync(dev, force: true, quiet: true); }
+    }
+
+    /// <summary>
+    /// WSL mounts every fixed Windows drive (K: as /mnt/k). Unmounts one drive
+    /// everywhere: elevated and normal WSL sessions have separate mount namespaces.
+    /// </summary>
+    internal async Task ReleaseWindowsDriveAsync(char letter)
+    {
+        await Shell.RunAsync($$"""
+            seen=
+            for p in /proc/[0-9]*; do
+              ns=$(readlink "$p/ns/mnt") || continue
+              case "$seen" in *"$ns"*) continue;; esac
+              seen="$seen $ns"
+              awk -v d='{{letter}}:' 'toupper(substr($1, 1, 2)) == d {print $2}' "$p/mounts" 2>/dev/null | sort -r | while read -r m; do
+                nsenter -t "${p#/proc/}" -m umount "$m" 2>/dev/null || nsenter -t "${p#/proc/}" -m umount -l "$m"
+              done
+            done
+            true
+            """);
+    }
+
+    /// <summary>Finds out which filesystems this distro can enlarge, and whether it has xz.</summary>
+    internal async Task<Clone.GrowTools> GetGrowToolsAsync()
+    {
+        var r = await Shell.RunAsync("""
+            has() { for t in "$@"; do command -v "$t" >/dev/null || return 1; done; }
+            kfs() { grep -qw "$1" /proc/filesystems || modprobe "$1" 2>/dev/null; }
+            has e2fsck resize2fs && echo ext
+            has btrfs && kfs btrfs && echo btrfs
+            has xfs_growfs xfs_repair && kfs xfs && echo xfs
+            has fsck.f2fs resize.f2fs && echo f2fs
+            has xz && echo xz
+            true
+            """);
+        var found = r.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return new Clone.GrowTools(found.Contains("ext"), found.Contains("btrfs"), found.Contains("xfs"), found.Contains("f2fs")) { Xz = found.Contains("xz") };
+    }
+
     private async Task<AttachedDevice> AttachAsync(AttachedDevice dev, IBlockDevice blk, bool skipWindowsFs, IProgress<string>? progress)
     {
         await _attachGate.WaitAsync();
         try
         {
-            dev.Block = blk;
-            progress?.Report(Loc.T("Connecting to WSL…"));
-            var nbd = (await Shell.RunCheckedAsync("Finding a free NBD device", """
-                for d in /sys/block/nbd*; do
-                  [ -e "$d/pid" ] && continue
-                  echo "/dev/${d##*/}"; exit 0
-                done
-                echo "All NBD devices are in use" >&2; exit 1
-                """)).Text.Trim();
-            dev.NbdDevice = nbd;
-
-            var bs = Math.Clamp(blk.SectorSize, 512, 4096);
-            var psi = Wsl.StartInfo(Distro, "python3", BridgePath, nbd,
-                (blk.Length / bs * bs).ToString(), bs.ToString(), dev.ReadOnly ? "1" : "0");
-            var proc = Process.Start(psi) ?? throw new InvalidOperationException("Could not start wsl.exe");
-            dev.Bridge = proc;
-
-            var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var bridgeLog = new StringBuilder();
-            proc.ErrorDataReceived += (_, e) =>
-            {
-                if (e.Data == null) return;
-                lock (bridgeLog) bridgeLog.AppendLine(e.Data);
-                if (e.Data.Contains("LFX-NBD-READY")) ready.TrySetResult();
-            };
-            proc.EnableRaisingEvents = true;
-            proc.Exited += (_, _) =>
-            {
-                string log;
-                lock (bridgeLog) log = bridgeLog.ToString();
-                ready.TrySetException(new InvalidOperationException(Loc.T("The NBD bridge exited:") + "\n" + log));
-            };
-            proc.BeginErrorReadLine();
-
-            dev.Server = new NbdServer(blk, proc.StandardOutput.BaseStream, proc.StandardInput.BaseStream);
-            dev.ServerThread = dev.Server.Start(err => OnServerStopped(dev, err));
-
-            await ready.Task.WaitAsync(TimeSpan.FromSeconds(30));
-
-            // Wait for the kernel to bring the device up.
-            await Shell.RunCheckedAsync("Starting the NBD device", $$"""
-                for i in $(seq 1 100); do [ -e /sys/block/{{Path.GetFileName(nbd)}}/pid ] && exit 0; sleep 0.1; done
-                echo "Timed out waiting for {{nbd}}" >&2; exit 1
-                """);
+            await ConnectAsync(dev, blk, progress);
 
             progress?.Report(Loc.T("Detecting filesystems…"));
+            var nbd = dev.NbdDevice;
             var baseDev = nbd;
             if (!_kernelPartitions)
             {

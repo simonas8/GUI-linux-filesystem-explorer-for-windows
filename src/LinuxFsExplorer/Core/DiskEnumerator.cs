@@ -19,7 +19,7 @@ public static class DiskEnumerator
         }
     }
 
-    private static readonly Dictionary<string, string> GptTypes = new(StringComparer.OrdinalIgnoreCase)
+    internal static readonly Dictionary<string, string> GptTypes = new(StringComparer.OrdinalIgnoreCase)
     {
         ["{0fc63daf-8483-4772-8e79-3d69d8477de4}"] = "Linux filesystem",
         ["{4f68bce3-e8cd-4db1-96e7-fbcaf984b709}"] = "Linux root (x86-64)",
@@ -39,7 +39,7 @@ public static class DiskEnumerator
         ["{21686148-6449-6e6f-744e-656564454649}"] = "BIOS boot",
     };
 
-    private static string MbrType(int t) => t switch
+    internal static string MbrType(int t) => t switch
     {
         0x83 => "Linux",
         0x82 => "Linux swap",

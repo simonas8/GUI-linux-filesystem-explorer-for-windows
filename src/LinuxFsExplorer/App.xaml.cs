@@ -29,6 +29,22 @@ public partial class App : Application
             return;
         }
 
+        if (e.Args.Length >= 4 && e.Args[0] == "--selftest-clone-window")
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            var code = await CloneWindowTest.RunAsync(e.Args[1], e.Args[2], e.Args[3], e.Args.Length >= 5 ? e.Args[4] : "en");
+            Shutdown(code);
+            return;
+        }
+
+        if (e.Args.Length >= 3 && e.Args[0] == "--selftest-clone")
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            var code = await CloneSelfTest.RunAsync(e.Args[1], e.Args[2], e.Args[3..]);
+            Shutdown(code);
+            return;
+        }
+
         Core.Loc.SetLanguage(Core.Settings.Load().Language);
 
         // One instance at a time: mounts and NBD devices are shared state inside WSL.

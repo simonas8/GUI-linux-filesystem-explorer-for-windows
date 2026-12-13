@@ -14,6 +14,34 @@ internal static partial class Native
 
     public const uint IOCTL_DISK_GET_LENGTH_INFO = 0x0007405C;
     public const uint IOCTL_DISK_GET_DRIVE_GEOMETRY_EX = 0x000700A0;
+    public const uint IOCTL_DISK_UPDATE_PROPERTIES = 0x00070140;
+    public const uint IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS = 0x00560000;
+    public const uint FSCTL_LOCK_VOLUME = 0x00090018;
+    public const uint FSCTL_DISMOUNT_VOLUME = 0x00090020;
+    public const uint FSCTL_SET_SPARSE = 0x000900C4;
+
+    [LibraryImport("kernel32.dll", EntryPoint = "FindFirstVolumeW", SetLastError = true)]
+    public static unsafe partial IntPtr FindFirstVolume(char* name, uint length);
+
+    [LibraryImport("kernel32.dll", EntryPoint = "FindNextVolumeW", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static unsafe partial bool FindNextVolume(IntPtr find, char* name, uint length);
+
+    [LibraryImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool FindVolumeClose(IntPtr find);
+
+    [LibraryImport("kernel32.dll", EntryPoint = "GetVolumePathNamesForVolumeNameW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static unsafe partial bool GetVolumePathNamesForVolumeName(string volume, char* names, uint length, out uint needed);
+
+    [LibraryImport("kernel32.dll", EntryPoint = "GetVolumePathNameW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static unsafe partial bool GetVolumePathName(string file, char* path, uint length);
+
+    [LibraryImport("kernel32.dll", EntryPoint = "GetVolumeNameForVolumeMountPointW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static unsafe partial bool GetVolumeNameForVolumeMountPoint(string mountPoint, char* volume, uint length);
 
     [LibraryImport("kernel32.dll", EntryPoint = "CreateFileW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
     public static partial SafeFileHandle CreateFile(string name, uint access, uint share, IntPtr security,
@@ -27,6 +55,12 @@ internal static partial class Native
     [LibraryImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool FlushFileBuffers(SafeFileHandle file);
+
+    public const uint ES_SYSTEM_REQUIRED = 0x1;
+    public const uint ES_CONTINUOUS = 0x80000000;
+
+    [LibraryImport("kernel32.dll")]
+    public static partial uint SetThreadExecutionState(uint flags);
 
     // ---- Shell icons -------------------------------------------------------------
 

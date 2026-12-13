@@ -96,12 +96,13 @@
                         <TextBlock Text="{Binding Subtitle}" Style="{StaticResource Secondary}" Margin="0,2,0,6" />
                         <TextBlock Text="{Binding PartitionSummary}" FontFamily="Cascadia Mono, Consolas" FontSize="11"
                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
-                        <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                            <Button Content="{core:Tr 'Mount'}" Tag="{Binding}" Click="DiskMount_Click" IsEnabled="{Binding CanAttach}" Padding="14,4" Margin="0,0,6,0" />
-                            <Button Content="{core:Tr 'Read-only'}" Tag="{Binding}" Click="DiskMountRo_Click" IsEnabled="{Binding CanAttach}" Padding="14,4" />
-                            <TextBlock Text="{core:Tr 'Attached'}" Margin="10,0,0,0" VerticalAlignment="Center" Style="{StaticResource Secondary}"
+                        <WrapPanel Margin="0,4,0,0">
+                            <Button Content="{core:Tr 'Mount'}" Tag="{Binding}" Click="DiskMount_Click" IsEnabled="{Binding CanAttach}" Padding="12,4" Margin="0,6,6,0" />
+                            <Button Content="{core:Tr 'Read-only'}" Tag="{Binding}" Click="DiskMountRo_Click" IsEnabled="{Binding CanAttach}" Padding="12,4" Margin="0,6,6,0" />
+                            <Button Content="{core:Tr 'Clone…'}" Tag="{Binding}" Click="DiskClone_Click" IsEnabled="{Binding CanClone}" Padding="12,4" Margin="0,6,6,0" />
+                            <TextBlock Text="{core:Tr 'Attached'}" Margin="4,6,0,0" VerticalAlignment="Center" Style="{StaticResource Secondary}"
                                        Visibility="{Binding IsAttached, Converter={StaticResource BoolToVis}}" />
-                        </StackPanel>
+                        </WrapPanel>
                     </StackPanel>
                 </Grid>
             </Border>
@@ -279,7 +280,8 @@
                             <Button Click="MountImageRw_Click" Padding="14,6" Margin="0,0,8,0">
                                 <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE7C3;" Style="{StaticResource Glyph}" Margin="0,0,8,0" /><TextBlock Text="{core:Tr 'Mount disk image…'}" /></StackPanel>
                             </Button>
-                            <Button Content="{core:Tr 'Mount read-only…'}" Click="MountImageRo_Click" Padding="14,6" />
+                            <Button Content="{core:Tr 'Mount read-only…'}" Click="MountImageRo_Click" Padding="14,6" Margin="0,0,8,0" />
+                            <Button Content="{core:Tr 'Clone image…'}" Click="CloneImage_Click" Padding="14,6" />
                         </StackPanel>
                         <TextBlock Style="{StaticResource Secondary}" Margin="0,8,0,0" MaxWidth="660" HorizontalAlignment="Left"
                                    Text="{core:Tr 'Raw images (.img .raw .bin .dd .iso .ext4 …) with or without a partition table. VHD/VHDX need administrator rights.'}" />

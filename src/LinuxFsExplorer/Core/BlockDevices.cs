@@ -86,6 +86,29 @@ public sealed class HandleBlockDevice : IBlockDevice
         return new HandleBlockDevice(h, len, sector, readOnly, true, Path.GetFileName(path));
     }
 
+    /// <summary>Creates a new, zero-filled raw image (sparse where the drive supports it).</summary>
+    public static unsafe HandleBlockDevice CreateImage(string path, long length)
+    {
+        var h = File.OpenHandle(path, FileMode.Create, FileAccess.ReadWrite, FileShare.Read);
+        try
+        {
+            Native.DeviceIoControl(h, Native.FSCTL_SET_SPARSE, null, 0, null, 0, out _, IntPtr.Zero); // not on FAT/exFAT
+            RandomAccess.SetLength(h, length);
+        }
+        catch
+        {
+            h.Dispose();
+            throw;
+        }
+        return new HandleBlockDevice(h, length, 512, false, true, Path.GetFileName(path));
+    }
+
+    /// <summary>Makes Windows re-read the partition table of a physical disk.</summary>
+    public unsafe void RescanPartitions()
+    {
+        if (!_isFile) Native.DeviceIoControl(_handle, Native.IOCTL_DISK_UPDATE_PROPERTIES, null, 0, null, 0, out _, IntPtr.Zero);
+    }
+
     public void Read(long offset, Span<byte> buffer)
     {
         int done = 0;

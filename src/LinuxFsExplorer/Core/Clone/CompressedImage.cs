@@ -397,6 +397,8 @@ internal sealed class CompressedImage : IBlockDevice
             try { Task.WaitAll(_cache.Values.ToArray<Task>()); } catch (AggregateException) { }
             _cache.Clear();
             while (_zstd.TryTake(out var z)) z.Dispose();
+            _freePieces.Clear();
+            _freeBuffers.Clear();
             _file.Dispose();
         }
     }

@@ -51,8 +51,17 @@ public sealed class CloneEngine
     private CloneEngine(CloneRequest req, DeviceManager? dm, IProgress<CloneProgress> progress, CancellationToken ct)
         => (_req, _plan, _dm, _progress, _ct) = (req, req.Plan, dm, progress, ct);
 
-    public static Task<CloneResult> RunAsync(CloneRequest request, DeviceManager? dm, IProgress<CloneProgress> progress, CancellationToken ct)
-        => Task.Run(() => new CloneEngine(request, dm, progress, ct).RunAsync(), ct);
+    public static async Task<CloneResult> RunAsync(CloneRequest request, DeviceManager? dm, IProgress<CloneProgress> progress, CancellationToken ct)
+    {
+        try { return await Task.Run(() => new CloneEngine(request, dm, progress, ct).RunAsync(), ct); }
+        finally { await Task.Run(ReturnMemory); }
+    }
+
+    /// <summary>
+    /// Compressed images take hundreds of MB of buffers. Afterwards the app is idle, so without this the
+    /// garbage collector would not run and the app would keep that memory until it is closed.
+    /// </summary>
+    internal static void ReturnMemory() => GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
 
     private string PartFile => _req.TargetImage + ".part";
 

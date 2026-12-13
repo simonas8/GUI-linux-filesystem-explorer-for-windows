@@ -23,6 +23,7 @@ internal static class CloneSelfTest
         string? Option(string name) => Array.IndexOf(options, name) is >= 0 and var i && i + 1 < options.Length ? options[i + 1] : null;
         var logPath = Option("--log") ?? targetArg + ".clonetest.log";
         var ok = false;
+        long memory = 0;
         DeviceManager? dm = null;
         try
         {
@@ -73,16 +74,23 @@ internal static class CloneSelfTest
                 if (p.Fraction == 1) L("  " + p.Text);
                 if (p.Fraction >= cancelAfter) cts.Cancel();
             });
+            memory = PrivateMemory();
             var result = await CloneEngine.RunAsync(new CloneRequest(sourceDisk, sourceDisk == null ? sourceArg : null,
                 targetDisk, targetDisk == null ? targetArg : null, plan) { Force = options.Contains("--force"), Compression = compression }, dm, progress, cts.Token);
             foreach (var v in plan.Volumes) L($"  #{v.Number} -> offset={v.NewOffset} length={v.NewLength}");
             if (result.CompressedSize is { } z) L($"compressed to {z} ({100.0 * z / size:0.0}%)");
             foreach (var w in result.Warnings) L("WARNING: " + w);
+            // The app stays open after a clone, so the large buffers must be given back to Windows.
+            var kept = PrivateMemory() - memory;
+            L($"memory kept after the clone: {kept >> 20} MB");
+            if (kept > 64 << 20) throw new Exception("the clone did not return its memory");
             ok = result.Warnings.Count == 0;
         }
         catch (Exception ex)
         {
             L("FAILED: " + ex);
+            var kept = memory != 0 ? PrivateMemory() - memory : 0;
+            L($"memory kept after the failure: {kept >> 20} MB" + (kept > 64 << 20 ? " MEMORY NOT RETURNED" : ""));
         }
         finally
         {
@@ -91,6 +99,12 @@ internal static class CloneSelfTest
             await File.WriteAllTextAsync(logPath, log.ToString());
         }
         return ok ? 0 : 1;
+    }
+
+    internal static long PrivateMemory()
+    {
+        using var me = System.Diagnostics.Process.GetCurrentProcess();
+        return me.PrivateMemorySize64;
     }
 
     /// <summary>No request, however large, may push the layout past the end of the target.</summary>

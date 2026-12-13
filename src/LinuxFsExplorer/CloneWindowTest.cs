@@ -109,30 +109,48 @@ internal static class CloneWindowTest
             Picture(w, folder, language + "-6-done.png");
             foreach (var v in plan.Volumes) log.Add($"  #{v.Number} -> offset={v.NewOffset} length={v.NewLength}");
 
-            // Once more, compressed; then the compressed image as the source.
-            w.Close();
-            w = new CloneWindow(dm, Array.Empty<WinDisk>(), null, _ => Task.FromResult(true)) { ShowActivated = false, WindowStartupLocation = WindowStartupLocation.Manual, Left = 40, Top = 40 };
-            w.Show();
-            message = Field<TextBlock>(w, "_message");
-            Choose(w, "_sourceBox", source);
-            await Until(() => Plan(w) != null);
-            Choose(w, "_targetBox", target + ".zst");
-            Check(Field<ComboBox>(w, "_compressionBox").SelectedIndex == 1, "a name ending in .zst selects zstd");
-            Click(Field<Button>(w, "_start"));
-            await Until(() => File.Exists(target + ".zst") && !Controls<ProgressBar>(w).Any(p => p.IsVisible), 180);
-            await Task.Delay(300);
-            Check(message.Text.Contains('%'), "compressed: " + message.Text);
-            Picture(w, folder, language + "-7-compressed-done.png");
-            w.Close();
-            w = new CloneWindow(dm, Array.Empty<WinDisk>(), null, _ => Task.FromResult(true)) { ShowActivated = false, WindowStartupLocation = WindowStartupLocation.Manual, Left = 40, Top = 40 };
-            w.Show();
-            Choose(w, "_sourceBox", target + ".zst");
-            await Until(() => Plan(w) != null);
-            Choose(w, "_targetBox", target + "-back.img");
-            Check(Plan(w)!.Volumes.Select(v => (v.Number, v.Length, v.CanGrow)).SequenceEqual(plan.Volumes.Select(v => (v.Number, v.Length, v.CanGrow))), "the compressed image has the same volumes");
-            await Type(Field<TextBox>(w, "_imageSize"), "3 GB");
-            Check(Controls<Slider>(w).All(s => s.IsEnabled), "its volumes can be enlarged");
-            Picture(w, folder, language + "-8-restore.png");
+            // Once more in every format; then the compressed image as the source, and back to a plain one.
+            foreach (var ext in new[] { ".xz", ".gz", ".zst" })
+            {
+                w.Close();
+                w = new CloneWindow(dm, Array.Empty<WinDisk>(), null, _ => Task.FromResult(true)) { ShowActivated = false, WindowStartupLocation = WindowStartupLocation.Manual, Left = 40, Top = 40 };
+                w.Show();
+                Choose(w, "_sourceBox", source);
+                await Until(() => Plan(w) != null);
+                Choose(w, "_targetBox", target + ext);
+                Check(Field<ComboBox>(w, "_compressionBox").SelectedIndex == (int)ImageCompressionInfo.FromName(ext), "the compression follows the name: " + ext);
+                await RunAndMeasure(target + ext);
+                Check(Field<TextBlock>(w, "_message").Text.Contains('%'), "compressed: " + Field<TextBlock>(w, "_message").Text);
+                if (ext == ".zst") Picture(w, folder, language + "-7-compressed-done.png");
+                w.Close();
+                w = new CloneWindow(dm, Array.Empty<WinDisk>(), null, _ => Task.FromResult(true)) { ShowActivated = false, WindowStartupLocation = WindowStartupLocation.Manual, Left = 40, Top = 40 };
+                w.Show();
+                var memory = CloneSelfTest.PrivateMemory();
+                Choose(w, "_sourceBox", target + ext);
+                await Until(() => Plan(w) != null);
+                var kept = (CloneSelfTest.PrivateMemory() - memory) >> 20;
+                Check(kept < 64, $"memory kept after choosing a {ext} source: {kept} MB");
+                Choose(w, "_targetBox", target + "-back.img");
+                Check(Plan(w)!.Volumes.Select(v => (v.Number, v.Length, v.CanGrow)).SequenceEqual(plan.Volumes.Select(v => (v.Number, v.Length, v.CanGrow))), "the compressed image has the same volumes");
+                if (ext == ".zst")
+                {
+                    await Type(Field<TextBox>(w, "_imageSize"), "3 GB");
+                    Check(Controls<Slider>(w).All(s => s.IsEnabled), "its volumes can be enlarged");
+                    Picture(w, folder, language + "-8-restore.png");
+                }
+                await RunAndMeasure(target + "-back.img");
+                File.Delete(target + "-back.img");
+            }
+
+            async Task RunAndMeasure(string file)
+            {
+                var memory = CloneSelfTest.PrivateMemory();
+                Click(Field<Button>(w!, "_start"));
+                await Until(() => File.Exists(file) && !Controls<ProgressBar>(w!).Any(p => p.IsVisible), 180);
+                await Task.Delay(300);
+                var kept = (CloneSelfTest.PrivateMemory() - memory) >> 20;
+                Check(kept < 64, $"memory kept after the clone to {Path.GetExtension(file)}: {kept} MB");
+            }
         }
         catch (Exception ex)
         {

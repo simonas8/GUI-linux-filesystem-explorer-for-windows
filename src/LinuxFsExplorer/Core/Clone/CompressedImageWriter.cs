@@ -85,6 +85,7 @@ internal static class CompressedImageWriter
         var zstd = new ConcurrentBag<ZstdSharp.Compressor>();
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var jobs = Channel.CreateBounded<Task<Compressed>>(workers);
+        Task newest = Task.CompletedTask; // not in the channel when stopped while waiting for room
 
         Compressed Compress(Memory<byte> raw, int count)
         {
@@ -133,7 +134,9 @@ internal static class CompressedImageWriter
                 var count = (int)Math.Min(Piece, length - pos);
                 if (!buffers.TryTake(out var raw)) raw = CloneEngine.AlignedBuffer(Piece);
                 read(pos, raw.Span[..count]);
-                await jobs.Writer.WriteAsync(Task.Run(() => Compress(raw, count)), stop.Token);
+                var job = Task.Run(() => Compress(raw, count));
+                newest = job;
+                await jobs.Writer.WriteAsync(job, stop.Token);
             }
             jobs.Writer.Complete();
         }
@@ -141,8 +144,13 @@ internal static class CompressedImageWriter
         try { await BothAsync(Task.Run(ReadAllAsync), Task.Run(WriteAllAsync), stop, ct); }
         finally
         {
-            // Compressors still at work after a failure are left to the garbage collector.
+            // After a failure, let the compressors that are still at work finish: they use the buffers too.
+            while (jobs.Reader.TryRead(out var job)) await job.ContinueWith(_ => { }, TaskScheduler.Default);
+            await newest.ContinueWith(_ => { }, TaskScheduler.Default);
             while (zstd.TryTake(out var z)) z.Dispose();
+            // Not left to whoever still refers to this method: the buffers are large.
+            buffers.Clear();
+            outputs.Clear();
         }
         foreach (var block in kind == ImageCompression.Zstd ? ZstdIndex(sizes, length) : GzipIndex(sizes, length, file.Length)) file.Append(block);
         return hashes;

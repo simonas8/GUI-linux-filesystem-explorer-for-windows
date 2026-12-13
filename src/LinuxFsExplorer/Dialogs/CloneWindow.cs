@@ -209,8 +209,12 @@ public sealed partial class CloneWindow : Window
             var tools = _tools ??= _dm != null ? await _dm.GetGrowToolsAsync() : GrowTools.Nothing;
             var layout = await Task.Run(() =>
             {
-                using var dev = c.Disk != null ? HandleBlockDevice.OpenPhysicalDisk(c.Disk.Number, true) : CompressedImage.OpenAny(c.Image!, _dm?.Distro);
-                return CloneSource.Read(dev, tools);
+                try
+                {
+                    using var dev = c.Disk != null ? HandleBlockDevice.OpenPhysicalDisk(c.Disk.Number, true) : CompressedImage.OpenAny(c.Image!, _dm?.Distro);
+                    return CloneSource.Read(dev, tools);
+                }
+                finally { if (c.Image != null) CloneEngine.ReturnMemory(); }
             });
             if (id != _loadId) return; // another source was chosen meanwhile
             _plan = new ClonePlan(layout, layout.Length);

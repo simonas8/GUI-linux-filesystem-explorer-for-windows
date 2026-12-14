@@ -77,7 +77,8 @@ dotnet publish src\LinuxFsExplorer -c Release -r win-x64 --self-contained -p:Pub
 - **Properties**: size, times, inode, owner; edit permissions (checkboxes or octal) and
   owner:group, optionally recursively.
 - **Clone**: image → disk, disk → disk, disk → image or image → image, with a **new size for each
-  volume**, and backups that are **compressed while they are made**. See [Cloning](#cloning).
+  volume**, and backups that are **compressed while they are made**. The **Windows disk can be cloned while
+  Windows is running**. See [Cloning](#cloning).
 - **Safe removal**: "Unmount" syncs and detaches; busy volumes are reported with the processes
   using them. Unmounting happens automatically on exit.
 - Files copied from Windows get mode 644/755 and the owner of the destination folder, so they
@@ -94,13 +95,14 @@ target: a volume can never be made larger than what is still free on it, and enl
 lowers the maximum of the others. For an image file, you also choose the size of the image, up to
 the free space where it is saved.
 
-- **Can be enlarged**: ext2/3/4, btrfs, XFS, f2fs and FAT32. ext, btrfs, XFS and f2fs need their usual
+- **Can be enlarged**: ext2/3/4, btrfs, XFS, f2fs, FAT32 and NTFS. NTFS is enlarged by Windows itself, which needs a
+  disk as the target: in an image it keeps its size, and can be enlarged when the image is copied back. ext, btrfs, XFS and f2fs need their usual
   tools in the WSL distro (`e2fsprogs`, `btrfs-progs`, `xfsprogs`, `f2fs-tools`); the window says so when
-  one is missing. Everything else (NTFS, exFAT, FAT12/16, swap, LUKS, LVM, boot loader areas) is copied at its
+  one is missing. Everything else (exFAT, FAT12/16, swap, LUKS, LVM, boot loader areas) is copied at its
   current size. Volumes cannot be made smaller.
 - **Partition tables**: MBR (with logical partitions) and GPT are rewritten for the new sizes. Non-standard
   MBRs keep their signature. A layout the app does not fully understand is copied exactly, without resizing.
-- **The source is only opened for reading**, and the Windows system disk can be neither source nor target.
+- **The source is only opened for reading**, and the disk Windows is running from can never be a target.
 - **Everything on a target disk is erased**, after a confirmation that names the disk. The copy is then read back
   and compared, and each enlarged filesystem is checked. The partition table is written last, so a
   cancelled or failed copy is not mistaken for a good one.
@@ -111,6 +113,25 @@ the free space where it is saved.
   both are plugged in.
 - Disks with different sector sizes (512 and 4096 bytes) cannot be cloned to each other.
 - VHD/VHDX files: attach them in Windows first (double-click), then choose them as a disk.
+
+### The Windows disk, while it is in use
+
+Choose **Clone…** on the Windows disk. Keep working: the app takes a *shadow copy* (Windows' own Volume Shadow Copy Service),
+so the copy shows the disk as it was when you pressed **Start cloning**. Unused space, and the contents of the page and
+hibernation files, are skipped. The shadow copy is removed afterwards; if the app is killed, Windows removes it after some minutes.
+
+- **To start from the copy**, shut down, disconnect the old disk, and start the PC. Both disks have the same IDs, so Windows
+  keeps the copy offline while both are connected.
+- **To restore an image of the Windows disk**, connect the new disk to another Windows PC with this app and clone the image to it.
+- **BitLocker**: the copy of an unlocked drive is **not encrypted**. The app warns you before it starts. You can turn
+  BitLocker on again once Windows runs from the copy. A drive that is locked is copied as it is, encrypted.
+- C: needs some free space for the shadow copy: everything that changes during the copy is kept twice. If the space runs
+  out, Windows drops the shadow copy and cloning stops with a message. Avoid large downloads and updates meanwhile.
+- The target cannot be smaller than the volumes, even if they are mostly empty, and needs the same sector size.
+- Space that is skipped is not erased on a target disk. Old data there can be recovered with special tools.
+- Dynamic disks and Windows software RAID cannot be cloned this way.
+- The copy may not start on a different kind of controller (for example SATA to NVMe, or with RAID turned on or off) or in another PC
+  until the right driver is enabled, and Windows may ask to be activated. Windows does not normally start from USB drives.
 
 ### Compressed images
 
@@ -163,6 +184,7 @@ LinuxFsExplorer.exe --selftest-clone a.img b.img --size 3000 2=300 3=max
 LinuxFsExplorer.exe --selftest-clone a.img b.img.zst  # compressed backup (.zst, .gz or .xz); also works as the source
 LinuxFsExplorer.exe --selftest-clone-window a.img b.img C:\folder el
                                                      # the same through the clone window, with screenshots (en or el)
+                                                     # "windows" as the source chooses the Windows disk (admin)
 $env:LFX_SELFTEST_BIG_MB=300                          # optional: also copy a 300 MB file both ways and compare SHA-256
 ```
 
@@ -171,13 +193,16 @@ about **130 MB/s writing** and **115 MB/s reading** through the NBD bridge. `e2f
 the filesystems clean after all tests. Mounting a real USB stick (14.6 GB, non-standard MBR with FAT
 and ext4 partitions) was tested read-only.
 
-`--selftest-clone` also accepts `disk:N`, but as a target only for virtual (VHD) disks, so a test cannot erase a
-real one. Cloning was tested with images, virtual disks and a 256 GB SD card in a USB reader: the image of a full
+`--selftest-clone` also accepts `disk:N`, but as a target only for virtual (VHD) disks or inside a Hyper-V virtual machine, so a
+test cannot erase a real one. Cloning was tested with images, virtual disks and a 256 GB SD card in a USB reader: the image of a full
 16 GB ArkOS card (non-standard MBR) was cloned to it with the FAT32 volume enlarged from 12.9 to 231.4 GB, and all 34,163
 files matched afterwards. Enlarging ext4, btrfs, XFS and f2fs, and cloning straight from one disk to another, have only
 been tested with images and virtual disks. Two real card images were compressed and restored in all three formats with
 identical checksums. An xz backup made straight from a 16 GB card was also restored to a physical 256 GB card: all volumes
-came back identical. Enlarging volumes while restoring a compressed image has only been tested with images and virtual disks.
+came back identical. Cloning a running Windows was tested in a virtual machine only (Windows 11 25H2, GPT, Secure Boot): to a
+larger disk with C: enlarged, with and without BitLocker, with all volumes enlarged, and restored from a zstd image. Windows started from each of these
+copies, with all test files identical and no problems found by `chkdsk` and `sfc`. It has not been tried on real disks, on Windows 10, with fast startup or
+hibernation turned on, with the boot files on another disk, or with a Windows that starts in legacy BIOS mode. Enlarging volumes while restoring a compressed image has only been tested with images and virtual disks.
 
 ## Project layout
 

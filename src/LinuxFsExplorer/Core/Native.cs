@@ -10,15 +10,29 @@ internal static partial class Native
     public const uint GENERIC_WRITE = 0x40000000;
     public const uint FILE_SHARE_READ = 0x1;
     public const uint FILE_SHARE_WRITE = 0x2;
+    public const uint FILE_SHARE_DELETE = 0x4;
+    public const uint FILE_READ_ATTRIBUTES = 0x80;
     public const uint OPEN_EXISTING = 3;
 
     public const uint IOCTL_DISK_GET_LENGTH_INFO = 0x0007405C;
     public const uint IOCTL_DISK_GET_DRIVE_GEOMETRY_EX = 0x000700A0;
     public const uint IOCTL_DISK_UPDATE_PROPERTIES = 0x00070140;
+    public const uint IOCTL_DISK_SET_DISK_ATTRIBUTES = 0x0007C0F4;
     public const uint IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS = 0x00560000;
     public const uint FSCTL_LOCK_VOLUME = 0x00090018;
     public const uint FSCTL_DISMOUNT_VOLUME = 0x00090020;
     public const uint FSCTL_SET_SPARSE = 0x000900C4;
+    public const uint FSCTL_GET_NTFS_VOLUME_DATA = 0x00090064;
+    public const uint FSCTL_GET_VOLUME_BITMAP = 0x0009006F;
+    public const uint FSCTL_GET_RETRIEVAL_POINTERS = 0x00090073;
+    public const uint FSCTL_ALLOW_EXTENDED_DASD_IO = 0x00090083;
+    public const uint FSCTL_EXTEND_VOLUME = 0x000900F0;
+    public const int ERROR_MORE_DATA = 234;
+
+    [LibraryImport("kernel32.dll", EntryPoint = "GetVolumeInformationW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static unsafe partial bool GetVolumeInformation(string volume, char* label, uint labelSize, uint* serial,
+        uint* maxName, uint* flags, char* fileSystem, uint fileSystemSize);
 
     [LibraryImport("kernel32.dll", EntryPoint = "FindFirstVolumeW", SetLastError = true)]
     public static unsafe partial IntPtr FindFirstVolume(char* name, uint length);

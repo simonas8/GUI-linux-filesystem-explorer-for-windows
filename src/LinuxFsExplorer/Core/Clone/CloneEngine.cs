@@ -63,6 +63,15 @@ public sealed class CloneEngine
     /// </summary>
     internal static void ReturnMemory() => GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
 
+    /// <summary>What was read how, for the self-test's log.</summary>
+    internal static string? LiveDetails { get; private set; }
+
+    /// <summary>For showing the layout only.</summary>
+    internal static IBlockDevice OpenForLayout(WinDisk? disk, string? image, string? distro) =>
+        disk is { IsProtected: true } ? LiveDisk.OpenForLayout(disk.Number)
+        : disk != null ? HandleBlockDevice.OpenPhysicalDisk(disk.Number, true)
+        : CompressedImage.OpenAny(image!, distro);
+
     private string PartFile => _req.TargetImage + ".part";
 
     private async Task<CloneResult> RunAsync()
@@ -71,10 +80,13 @@ public sealed class CloneEngine
         CheckRequest();
 
         if (_req.Force) await ReleaseFromWslAsync();
-        using var sourceLock = _req.SourceDisk is { } sd ? VolumeLock.Acquire(sd.Number, dismount: false, _req.Force, _ct) : null;
-        using var source = _req.SourceDisk != null
-            ? HandleBlockDevice.OpenPhysicalDisk(_req.SourceDisk.Number, readOnly: true)
+        var live = _req.SourceDisk is { IsProtected: true };
+        if (live) _progress.Report(new CloneProgress(Loc.T("Making a shadow copy of the Windows disk…"), null));
+        using var sourceLock = _req.SourceDisk is { } sd && !live ? VolumeLock.Acquire(sd.Number, dismount: false, _req.Force, _ct) : null;
+        using IBlockDevice source = live ? LiveDisk.OpenFrozen(_req.SourceDisk!.Number, _req.Force, _ct)
+            : _req.SourceDisk != null ? HandleBlockDevice.OpenPhysicalDisk(_req.SourceDisk.Number, readOnly: true)
             : CompressedImage.OpenAny(_req.SourceImage!, _dm?.Distro);
+        LiveDetails = (source as LiveDisk)?.Details;
         CheckSourceUnchanged(source);
         if (_req.Compression != ImageCompression.None) return await CompressAsync(source);
 
@@ -92,6 +104,7 @@ public sealed class CloneEngine
                 UpdateBootSectors(target);
                 target.Flush();
             }
+            ExtendNtfs();
             await ExpandAsync();
             _ct.ThrowIfCancellationRequested();
             _progress.Report(new CloneProgress(Loc.T("Writing the partition table…"), null));
@@ -125,7 +138,7 @@ public sealed class CloneEngine
     private async Task ReleaseFromWslAsync()
     {
         foreach (var d in new[] { _req.SourceDisk, _req.TargetDisk })
-            if (d != null && _dm != null)
+            if (d is { IsProtected: false } && _dm != null)
                 foreach (var letter in VolumeLock.DriveLetters(d.Number)) await _dm.ReleaseWindowsDriveAsync(letter);
     }
 
@@ -144,7 +157,10 @@ public sealed class CloneEngine
             var now = DiskEnumerator.GetDisks().FirstOrDefault(x => x.Number == d.Number);
             if (now == null || now.Size != d.Size || now.FriendlyName != d.FriendlyName)
                 throw new InvalidOperationException(Loc.F("Disk {0} is no longer the drive you selected. Nothing was written. Choose the drives again.", d.Number));
-            if (now.IsProtected) throw new InvalidOperationException(Loc.T("The Windows system disk cannot be cloned or overwritten here."));
+            if (now.IsProtected && d == _req.TargetDisk)
+                throw new InvalidOperationException(Loc.T("This is the disk Windows is running from. It can be copied, but never overwritten."));
+            if (now.IsProtected != d.IsProtected)
+                throw new InvalidOperationException(Loc.F("Disk {0} is no longer the drive you selected. Nothing was written. Choose the drives again.", d.Number));
         }
         if (_req.SourceDisk != null && _req.SourceDisk.Number == _req.TargetDisk?.Number
             || _req.SourceImage != null && _req.TargetImage != null
@@ -184,6 +200,7 @@ public sealed class CloneEngine
     private void CheckTarget(IBlockDevice target)
     {
         var wanted = _plan.Volumes.Select(v => v.NewLength).ToList();
+        _plan.ToDisk = _req.TargetDisk != null;
         _plan.SetTarget(target.Length);
         if (!_plan.Fits || !wanted.SequenceEqual(_plan.Volumes.Select(v => v.NewLength)))
             throw new InvalidOperationException(TooSmall());
@@ -250,7 +267,7 @@ public sealed class CloneEngine
     private CompressedImageWriter.PieceReader FinishedImage(IBlockDevice source)
     {
         var head = CloneSource.ReadAt(source, 0, HeldBack);
-        var segments = BuildSegments(source);
+        var segments = BuildSegments(source, skipEmpty: false);
         var records = new List<CloneTable.Patch>();
         if (HasTable)
             foreach (var p in CloneTable.Build(_plan))
@@ -293,11 +310,18 @@ public sealed class CloneEngine
         target.Write(0, zeros);
     }
 
-    private List<Segment> BuildSegments(IBlockDevice source)
+    /// <param name="skipEmpty">Leave out what is known to hold no data, which can make very many segments.</param>
+    private List<Segment> BuildSegments(IBlockDevice source, bool skipEmpty)
     {
         var list = new List<Segment>();
         void Copy(long from, long to, long length)
         {
+            if (skipEmpty && source is LiveDisk live)
+            {
+                foreach (var r in live.ToCopy(from, from + length))
+                    list.Add(new Segment((o, dst) => source.Read(r.Start + o, dst), to + r.Start - from, r.Length));
+                return;
+            }
             if (length > 0) list.Add(new Segment((o, dst) => source.Read(from + o, dst), to, length));
         }
 
@@ -340,7 +364,7 @@ public sealed class CloneEngine
     private async Task<byte[]> CopyAndVerifyAsync(IBlockDevice source, HandleBlockDevice target)
     {
         var head = CloneSource.ReadAt(source, 0, HeldBack);
-        var segments = BuildSegments(source);
+        var segments = BuildSegments(source, skipEmpty: true);
         var total = segments.Sum(s => s.Length);
         var hashes = new List<byte[]>();
         var skipZeros = _req.TargetImage != null; // a new image already reads as zeros
@@ -430,7 +454,7 @@ public sealed class CloneEngine
         var ss = _plan.Source.SectorSize;
         foreach (var v in _plan.Volumes)
         {
-            if (v.Shift == 0 || v.Fs is not ("vfat" or "ntfs") || v.IsGrown) continue;
+            if (v.Shift == 0 || v.Fs is not ("vfat" or "ntfs") || v.IsGrown && v.Fs != "ntfs") continue;
             var copies = new List<long> { 0 };
             if (v.Fat32 is { BackupBoot: > 0 } f && f.BackupBoot < f.Reserved) copies.Add(f.BackupBoot * (long)ss);
             if (v.Fs == "ntfs") copies.Add(v.Length - ss);
@@ -476,9 +500,23 @@ public sealed class CloneEngine
 
     // ---- expand ----------------------------------------------------------------------------
 
+    /// <summary>Windows does this itself. One volume at a time, while the target has no table of its own yet.</summary>
+    private void ExtendNtfs()
+    {
+        foreach (var v in _plan.Volumes.Where(v => v.IsGrown && v.Fs == "ntfs"))
+        {
+            _progress.Report(new CloneProgress(Loc.F("Expanding volume {0} ({1}) to {2}…", v.Number, v.Fs!, Format.Size(v.NewLength)), null));
+            try { NtfsGrower.Extend(_req.TargetDisk!.Number, _plan.Source, v, HeldBack, _ct); }
+            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException)
+            {
+                _warnings.Add(Loc.F("Volume {0} was copied, but expanding its filesystem failed. The volume works and has its old size; Windows can extend it later in Disk Management.", v.Number) + "\n" + ex.Message);
+            }
+        }
+    }
+
     private async Task ExpandAsync()
     {
-        var grown = _plan.Volumes.Where(v => v.IsGrown).ToList();
+        var grown = _plan.Volumes.Where(v => v.IsGrown && v.Fs != "ntfs").ToList();
         if (grown.Count == 0 || _dm == null) return;
         await _dm.WithRawDeviceAsync(ReopenTarget(), async nbd =>
         {

@@ -346,7 +346,31 @@ internal static class StringsGreek
         ["Expanding volume {0} ({1}) to {2}…"] = "Επέκταση τόμου {0} ({1}) σε {2}…",
         ["Writing the partition table…"] = "Εγγραφή του πίνακα διαμερισμάτων…",
         ["Disk {0} is no longer the drive you selected. Nothing was written. Choose the drives again."] = "Ο δίσκος {0} δεν είναι πλέον η μονάδα που επιλέξατε. Δεν έγινε καμία εγγραφή. Επιλέξτε ξανά τις μονάδες.",
-        ["The Windows system disk cannot be cloned or overwritten here."] = "Ο δίσκος συστήματος των Windows δεν μπορεί να κλωνοποιηθεί ή να αντικατασταθεί εδώ.",
+        ["This is the disk Windows is running from. It can be copied, but never overwritten."] = "Σε αυτόν τον δίσκο εκτελούνται τα Windows. Μπορεί να αντιγραφεί, αλλά ποτέ να αντικατασταθεί.",
+        ["Windows can stay in use while this disk is copied. The copy shows the disk as it is when you press Start cloning. Avoid large downloads and updates until it is finished."] =
+            "Μπορείτε να χρησιμοποιείτε τα Windows όσο αντιγράφεται αυτός ο δίσκος. Το αντίγραφο δείχνει τον δίσκο όπως είναι τη στιγμή που πατάτε «Έναρξη κλωνοποίησης». Αποφύγετε μεγάλες λήψεις και ενημερώσεις μέχρι να ολοκληρωθεί.",
+        ["{0} is protected by BitLocker, but the copy will NOT be encrypted: anyone who gets hold of it can read your files. You can turn BitLocker on again after starting Windows from the copy."] =
+            "Το {0} προστατεύεται με BitLocker, αλλά το αντίγραφο ΔΕΝ θα είναι κρυπτογραφημένο: όποιος το αποκτήσει μπορεί να διαβάσει τα αρχεία σας. Μπορείτε να ενεργοποιήσετε ξανά το BitLocker αφού ξεκινήσετε τα Windows από το αντίγραφο.",
+        ["This disk holds Windows, but the files that start it are on another disk. The copy will not start by itself."] =
+            "Αυτός ο δίσκος περιέχει τα Windows, αλλά τα αρχεία εκκίνησής τους βρίσκονται σε άλλον δίσκο. Το αντίγραφο δεν θα ξεκινά μόνο του.",
+        ["Start cloning?"] = "Έναρξη κλωνοποίησης;",
+        ["To start Windows from the copy: shut down, disconnect the old disk and start the PC. Do not start it for the first time with both connected."] =
+            "Για να ξεκινήσουν τα Windows από το αντίγραφο: τερματίστε τον υπολογιστή, αποσυνδέστε τον παλιό δίσκο και ξεκινήστε τον ξανά. Μην τον ξεκινήσετε την πρώτη φορά με συνδεδεμένους και τους δύο.",
+        ["To put Windows back from this image: connect the new disk to another Windows PC, open this app there and clone the image to it."] =
+            "Για να επαναφέρετε τα Windows από αυτή την εικόνα: συνδέστε τον νέο δίσκο σε άλλον υπολογιστή με Windows, ανοίξτε εκεί αυτή την εφαρμογή και κλωνοποιήστε την εικόνα σε αυτόν.",
+        ["Making a shadow copy of the Windows disk…"] = "Δημιουργία σκιώδους αντιγράφου του δίσκου των Windows…",
+        ["Volume {0} was copied, but expanding its filesystem failed. The volume works and has its old size; Windows can extend it later in Disk Management."] =
+            "Ο τόμος {0} αντιγράφηκε, αλλά η επέκταση του συστήματος αρχείων απέτυχε. Ο τόμος λειτουργεί με το παλιό του μέγεθος· τα Windows μπορούν να τον επεκτείνουν αργότερα από τη Διαχείριση δίσκων.",
+        ["{0} could not be read from its shadow copy. Windows drops a shadow copy when the drive runs low on space or very much is written to it. Free some space, pause downloads and updates, and try again."] =
+            "Δεν ήταν δυνατή η ανάγνωση του {0} από το σκιώδες αντίγραφο. Τα Windows διαγράφουν το σκιώδες αντίγραφο όταν ο χώρος του δίσκου λιγοστεύει ή όταν γράφονται σε αυτόν πάρα πολλά δεδομένα. Ελευθερώστε χώρο, διακόψτε λήψεις και ενημερώσεις και δοκιμάστε ξανά.",
+        ["The Windows service \"Volume Shadow Copy\" is disabled. It is needed to copy a disk that is in use."] =
+            "Η υπηρεσία των Windows «Σκιώδες αντίγραφο τόμου» (Volume Shadow Copy) είναι απενεργοποιημένη. Χρειάζεται για την αντιγραφή δίσκου που χρησιμοποιείται.",
+        ["There is not enough free space on the Windows disk for a shadow copy. Free some space and try again."] =
+            "Δεν υπάρχει αρκετός ελεύθερος χώρος στον δίσκο των Windows για σκιώδες αντίγραφο. Ελευθερώστε χώρο και δοκιμάστε ξανά.",
+        ["Another program is making a shadow copy right now. Try again in a few minutes."] = "Ένα άλλο πρόγραμμα δημιουργεί σκιώδες αντίγραφο αυτή τη στιγμή. Δοκιμάστε ξανά σε λίγα λεπτά.",
+        ["Windows could not make a shadow copy ({0})."] = "Τα Windows δεν μπόρεσαν να δημιουργήσουν σκιώδες αντίγραφο ({0}).",
+        ["This is a dynamic disk or part of a Windows software RAID. Such a disk cannot be copied while Windows is running from it."] =
+            "Αυτός είναι δυναμικός δίσκος ή μέρος RAID λογισμικού των Windows. Ένας τέτοιος δίσκος δεν μπορεί να αντιγραφεί όσο εκτελούνται τα Windows από αυτόν.",
         ["The source and the target are the same."] = "Η προέλευση και ο προορισμός είναι το ίδιο.",
         ["The image is stored on the target disk, which would be erased."] = "Η εικόνα βρίσκεται στον δίσκο προορισμού, ο οποίος θα διαγραφόταν.",
         ["The image cannot be saved on the disk that is being copied."] = "Η εικόνα δεν μπορεί να αποθηκευτεί στον δίσκο που αντιγράφεται.",
@@ -376,7 +400,8 @@ internal static class StringsGreek
         ["Needs xfsprogs in WSL to expand"] = "Η επέκταση απαιτεί το xfsprogs στο WSL",
         ["Needs f2fs-tools in WSL to expand"] = "Η επέκταση απαιτεί το f2fs-tools στο WSL",
         ["Only FAT32 can be expanded, not FAT12/FAT16"] = "Μόνο το FAT32 επεκτείνεται, όχι τα FAT12/FAT16",
-        ["NTFS is copied at its current size"] = "Το NTFS αντιγράφεται στο τρέχον μέγεθος",
+        ["NTFS without a partition table keeps its size"] = "Το NTFS χωρίς πίνακα διαμερισμάτων διατηρεί το μέγεθός του",
+        ["Windows finds itself by its position behind this volume"] = "Τα Windows εντοπίζονται από τη θέση τους πίσω από αυτόν τον τόμο",
         ["exFAT is copied at its current size"] = "Το exFAT αντιγράφεται στο τρέχον μέγεθος",
         ["Swap is copied at its current size"] = "Το swap αντιγράφεται στο τρέχον μέγεθος",
         ["Encrypted volumes keep their size"] = "Οι κρυπτογραφημένοι τόμοι διατηρούν το μέγεθός τους",

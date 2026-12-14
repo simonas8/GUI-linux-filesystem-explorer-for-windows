@@ -31,6 +31,8 @@ public sealed class CloneVolume : Observable
     /// <summary>Largest partition size the filesystem itself supports.</summary>
     public long FsLimit { get; set; } = long.MaxValue;
     internal Fat32Info? Fat32 { get; set; }
+    /// <summary>Can only be enlarged on a disk, not in an image: Windows does it.</summary>
+    public bool NeedsDisk => Fs == "ntfs" && CanGrow;
 
     public bool CanGrow => FixedReason == null;
     public long SourceEnd => SourceOffset + Length;
@@ -54,12 +56,16 @@ public sealed record GrowTools(bool Ext, bool Btrfs, bool Xfs, bool F2fs)
 /// <summary>Reads the partition layout of a disk or image for cloning. Never writes.</summary>
 public sealed class CloneSource
 {
+    internal const string DynamicDisk = "This is a dynamic disk or part of a Windows software RAID. Such a disk cannot be copied while Windows is running from it.";
+
     internal sealed record Ebr(long Offset, byte[] Data, CloneVolume? Volume);
 
     public TableKind Kind { get; private set; }
     /// <summary>The unit of the addresses in the partition table.</summary>
     public int SectorSize { get; private set; } = 512;
     public long Length { get; private set; }
+    /// <summary>Volumes that BitLocker protects on the source, but whose copy will not be encrypted ("C:").</summary>
+    public IReadOnlyList<string> Decrypted { get; private set; } = Array.Empty<string>();
     /// <summary>In the order they lie on the disk.</summary>
     public List<CloneVolume> Volumes { get; } = new();
 
@@ -97,15 +103,36 @@ public sealed class CloneSource
         if (src.Kind is TableKind.Mbr or TableKind.Gpt)
             foreach (var v in src.Volumes)
                 Inspect(dev, v, ReadAt(dev, v.SourceOffset, (int)Math.Min(0x11000, v.Length)), src.SectorSize);
+        if (dev is LiveDisk live) src.Decrypted = live.Decrypted;
+        if (dev is LiveDisk && src.IsDynamic()) throw new NotSupportedException(Loc.T(DynamicDisk));
         if (src.Kind != TableKind.Raw)
             foreach (var v in src.Volumes)
-                v.FixedReason = GrowthObstacle(v, tools);
+                v.FixedReason = GrowthObstacle(v, tools) ?? src.PlaceObstacle(v);
         foreach (var v in src.Volumes)
         {
             v.NewOffset = v.SourceOffset;
             v.NewLength = v.Length;
         }
         return src;
+    }
+
+    private bool IsDynamic() => Kind switch
+    {
+        TableKind.Mbr => Enumerable.Range(0, 4).Any(i => Entry(Sector0, i).type == 0x42),
+        TableKind.Gpt => GptSlots.Keys.Any(i => new Guid(GptEntries.AsSpan(i * GptEntrySize, 16)).ToString()
+            is "5808c8aa-7e8f-42e0-85d2-e1e90434cfb3" or "af9b60a0-1431-4f62-bc68-3311714a69ad"),
+        _ => false,
+    };
+
+    private string? PlaceObstacle(CloneVolume v)
+    {
+        if (v.Fs != "ntfs") return null;
+        if (Kind == TableKind.None) return "NTFS without a partition table keeps its size";
+        // On MBR disks the small boot partition finds Windows by its position, which must not change.
+        var active = Kind == TableKind.Mbr ? Array.FindIndex(PrimarySlots, p => p == v) : -1;
+        return active >= 0 && Entry(Sector0, active).flag == 0x80 && v.Length < 4L << 30
+               && Volumes.Exists(x => x.Fs == "ntfs" && x.SourceOffset > v.SourceOffset)
+            ? "Windows finds itself by its position behind this volume" : null;
     }
 
     private void SetRaw(string? fs, string reason)
@@ -259,7 +286,7 @@ public sealed class CloneSource
                     TypeName = DiskEnumerator.GptTypes.GetValueOrDefault(type, "GPT " + type),
                     SourceOffset = first * ss,
                     Length = (last - first + 1) * ss,
-                    Label = name.Length > 0 ? name : null,
+                    Label = name.Length > 0 && name != "Basic data partition" ? name : null, // Windows gives every partition that name
                 };
                 GptSlots[i] = v;
                 Volumes.Add(v);
@@ -328,6 +355,12 @@ public sealed class CloneSource
                 }
                 v.Label = Fat32Info.Label(full, v.Fat32 != null ? 71 : 43) ?? v.Label;
                 break;
+            case "ntfs":
+            {
+                int bytes = BinaryPrimitives.ReadUInt16LittleEndian(full.AsSpan(11)), per = full[13];
+                v.FsLimit = (long)bytes * (per > 128 ? 1 << Math.Min(256 - per, 12) : per) * uint.MaxValue;
+                break;
+            }
         }
     }
 
@@ -338,7 +371,7 @@ public sealed class CloneSource
         "xfs" => tools.Xfs ? null : "Needs xfsprogs in WSL to expand",
         "f2fs" => tools.F2fs ? null : "Needs f2fs-tools in WSL to expand",
         "vfat" => v.Fat32 != null ? null : "Only FAT32 can be expanded, not FAT12/FAT16",
-        "ntfs" => "NTFS is copied at its current size",
+        "ntfs" => null, // by Windows itself, see NtfsGrower
         "exfat" => "exFAT is copied at its current size",
         "swap" => "Swap is copied at its current size",
         "crypto_LUKS" => "Encrypted volumes keep their size",

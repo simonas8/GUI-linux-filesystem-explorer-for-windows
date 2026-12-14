@@ -18,6 +18,8 @@ public sealed class ClonePlan
 
     public CloneSource Source { get; }
     public long TargetLength { get; private set; }
+    /// <summary>Whether the target is a disk, so Windows can enlarge NTFS on it. Set before the size.</summary>
+    public bool ToDisk { get; set; }
     public IReadOnlyList<CloneVolume> Volumes => Source.Volumes;
 
     public ClonePlan(CloneSource source, long targetLength)
@@ -62,7 +64,7 @@ public sealed class ClonePlan
     /// <summary>The largest size this volume can be given right now.</summary>
     public long MaxLength(CloneVolume v)
     {
-        if (!v.CanGrow || !Fits) return v.Length;
+        if (!v.CanGrow || !Fits || v.NeedsDisk && !ToDisk) return v.Length;
         var max = Math.Min(v.NewLength + Spare, v.FsLimit);
         return max <= v.Length ? v.Length : v.Length + (max - v.Length) / MiB * MiB;
     }
@@ -80,6 +82,8 @@ public sealed class ClonePlan
     public void SetTarget(long length)
     {
         TargetLength = length;
+        if (!ToDisk)
+            foreach (var v in Volumes.Where(v => v.NeedsDisk)) v.NewLength = v.Length;
         for (int i = Volumes.Count - 1; i >= 0; i--)
         {
             var over = MinimumEnd(v => v.NewLength) - UsableEnd;

@@ -40,9 +40,20 @@ public sealed class HandleBlockDevice : IBlockDevice
     }
 
     /// <summary>Opens \\.\PhysicalDriveN. Requires administrator rights.</summary>
-    public static unsafe HandleBlockDevice OpenPhysicalDisk(int number, bool readOnly)
+    public static HandleBlockDevice OpenPhysicalDisk(int number, bool readOnly) =>
+        OpenDevice($@"\\.\PhysicalDrive{number}", $"Disk {number}", readOnly);
+
+    /// <summary>Opens a volume or a shadow copy of one, read-only. The path must not end in a backslash.</summary>
+    public static unsafe HandleBlockDevice OpenVolume(string path, string description)
     {
-        var path = $@"\\.\PhysicalDrive{number}";
+        var volume = OpenDevice(path, description, readOnly: true);
+        // Otherwise reading stops at the end of the filesystem, in front of the spare boot sector of NTFS.
+        Native.DeviceIoControl(volume._handle, Native.FSCTL_ALLOW_EXTENDED_DASD_IO, null, 0, null, 0, out _, IntPtr.Zero);
+        return volume;
+    }
+
+    private static unsafe HandleBlockDevice OpenDevice(string path, string description, bool readOnly)
+    {
         var access = Native.GENERIC_READ | (readOnly ? 0 : Native.GENERIC_WRITE);
         var h = Native.CreateFile(path, access, Native.FILE_SHARE_READ | Native.FILE_SHARE_WRITE, IntPtr.Zero,
             Native.OPEN_EXISTING, 0, IntPtr.Zero);
@@ -71,7 +82,7 @@ public sealed class HandleBlockDevice : IBlockDevice
             if (bps is 512 or 1024 or 2048 or 4096) sector = (int)bps;
         }
 
-        return new HandleBlockDevice(h, length, sector, readOnly, false, $"Disk {number}");
+        return new HandleBlockDevice(h, length, sector, readOnly, false, description);
     }
 
     public static HandleBlockDevice OpenImage(string path, bool readOnly)
@@ -107,6 +118,20 @@ public sealed class HandleBlockDevice : IBlockDevice
     public unsafe void RescanPartitions()
     {
         if (!_isFile) Native.DeviceIoControl(_handle, Native.IOCTL_DISK_UPDATE_PROPERTIES, null, 0, null, 0, out _, IntPtr.Zero);
+    }
+
+    /// <summary>
+    /// Windows takes a disk offline when it has the same ID as another one, such as an earlier copy of the same source.
+    /// Then no volume on it appears.
+    /// </summary>
+    public unsafe void BringOnline()
+    {
+        // SET_DISK_ATTRIBUTES { DWORD Version; BOOLEAN Persist (+ 3 reserved); DWORDLONG Attributes, AttributesMask; DWORD Reserved[4] }
+        var set = stackalloc byte[40];
+        new Span<byte>(set, 40).Clear();
+        *(int*)set = 40;
+        *(long*)(set + 16) = 1; // DISK_ATTRIBUTE_OFFLINE
+        if (!_isFile) Native.DeviceIoControl(_handle, Native.IOCTL_DISK_SET_DISK_ATTRIBUTES, set, 40, null, 0, out _, IntPtr.Zero);
     }
 
     public void Read(long offset, Span<byte> buffer)

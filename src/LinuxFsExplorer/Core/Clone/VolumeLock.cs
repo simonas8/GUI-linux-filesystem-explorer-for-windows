@@ -29,7 +29,7 @@ internal sealed class VolumeLock : IDisposable
             foreach (var volume in Volumes().Where(v => DisksOfVolume(v).Contains(disk)))
             {
                 if (force) ForceDismount(volume);
-                result.Lock(volume, dismount || force, ct);
+                result.LockVolume(volume, dismount || force, ct);
             }
             return result;
         }
@@ -38,6 +38,26 @@ internal sealed class VolumeLock : IDisposable
             result.Dispose();
             throw;
         }
+    }
+
+    /// <summary>One more volume, only to keep it unchanged.</summary>
+    public void Lock(string volume, bool force, CancellationToken ct)
+    {
+        if (force) ForceDismount(volume);
+        LockVolume(volume, force, ct);
+    }
+
+    /// <summary>The same, if nothing is using it at this moment.</summary>
+    public unsafe bool TryLock(string volume)
+    {
+        var h = Open(volume, Native.GENERIC_READ);
+        if (!h.IsInvalid && Native.DeviceIoControl(h, Native.FSCTL_LOCK_VOLUME, null, 0, null, 0, out _, IntPtr.Zero))
+        {
+            _handles.Add(h);
+            return true;
+        }
+        h.Dispose();
+        return false;
     }
 
     /// <summary>
@@ -51,7 +71,7 @@ internal sealed class VolumeLock : IDisposable
             throw InUse(volume);
     }
 
-    private unsafe void Lock(string volume, bool dismount, CancellationToken ct)
+    private unsafe void LockVolume(string volume, bool dismount, CancellationToken ct)
     {
         var h = Open(volume, Native.GENERIC_READ | (dismount ? Native.GENERIC_WRITE : 0));
         if (h.IsInvalid)
@@ -80,10 +100,18 @@ internal sealed class VolumeLock : IDisposable
             path.Length > 0 ? path : Loc.T("A volume on this disk")), cause);
     }
 
-    private static unsafe string MountPath(string volume)
+    /// <summary>"C:\\", or empty without a drive letter or folder.</summary>
+    internal static unsafe string MountPath(string volume)
     {
         var buf = stackalloc char[1024];
         return Native.GetVolumePathNamesForVolumeName(volume, buf, 1024, out _) ? new string(buf) : "";
+    }
+
+    /// <summary>"NTFS", "FAT32", ...; empty when Windows cannot read the volume.</summary>
+    internal static unsafe string FileSystem(string volume)
+    {
+        var name = stackalloc char[64];
+        return Native.GetVolumeInformation(volume, null, 0, null, null, null, name, 64) ? new string(name) : "";
     }
 
     /// <summary>Drive letters of the volumes on a physical disk.</summary>
@@ -102,7 +130,8 @@ internal sealed class VolumeLock : IDisposable
         return DisksOfVolume(new string(volume));
     }
 
-    private static unsafe List<string> Volumes()
+    /// <summary>Names like \\?\Volume{...}\ of every volume in the PC.</summary>
+    internal static unsafe List<string> Volumes()
     {
         var list = new List<string>();
         var buf = stackalloc char[260];
@@ -118,18 +147,29 @@ internal sealed class VolumeLock : IDisposable
         Native.CreateFile(volume.TrimEnd('\\'), access, Native.FILE_SHARE_READ | Native.FILE_SHARE_WRITE, IntPtr.Zero,
             Native.OPEN_EXISTING, 0, IntPtr.Zero);
 
-    private static unsafe List<int> DisksOfVolume(string volume)
+    private static List<int> DisksOfVolume(string volume) => ExtentsOfVolume(volume).Select(e => e.Disk).ToList();
+
+    /// <summary>Where a volume lies. More than one entry means it is put together from several places.</summary>
+    internal static List<(int Disk, long Start, long Length)> ExtentsOfVolume(string volume)
     {
-        var disks = new List<int>();
         using var h = Open(volume, 0);
-        if (h.IsInvalid) return disks;
+        return h.IsInvalid ? new() : Extents(h);
+    }
+
+    internal static unsafe List<(int Disk, long Start, long Length)> Extents(SafeFileHandle h)
+    {
+        var extents = new List<(int, long, long)>();
         // VOLUME_DISK_EXTENTS { DWORD Count; (padding) DISK_EXTENT { DWORD Disk; (padding) LONGLONG Start, Length }[] }
         const int size = 8 + 24 * 64;
         var buf = stackalloc byte[size];
-        if (!Native.DeviceIoControl(h, Native.IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS, null, 0, buf, size, out _, IntPtr.Zero)) return disks;
+        if (!Native.DeviceIoControl(h, Native.IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS, null, 0, buf, size, out _, IntPtr.Zero)) return extents;
         var count = Math.Min(*(int*)buf, 64);
-        for (int i = 0; i < count; i++) disks.Add(*(int*)(buf + 8 + 24 * i));
-        return disks;
+        for (int i = 0; i < count; i++)
+        {
+            var e = buf + 8 + 24 * i;
+            extents.Add((*(int*)e, *(long*)(e + 8), *(long*)(e + 16)));
+        }
+        return extents;
     }
 
     public void Dispose()

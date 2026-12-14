@@ -21,6 +21,7 @@ namespace LinuxFsExplorer;
 /// Drives the real clone window through its own controls:
 /// LinuxFsExplorer.exe --selftest-clone-window source.img target.img folder [language]
 /// Saves a picture of each state to the folder, and clones source.img to target.img at the end.
+/// With "windows" as the source, it chooses the disk Windows is running from (needs administrator rights, not WSL).
 /// </summary>
 internal static class CloneWindowTest
 {
@@ -38,6 +39,11 @@ internal static class CloneWindowTest
         CloneWindow? w = null;
         try
         {
+            if (source == "windows")
+            {
+                w = await WindowsDiskAsync(target, folder, language, Check);
+                return failures == 0 ? 0 : 1;
+            }
             dm = await DeviceManager.StartAsync(Wsl.GetDistros().First().Name);
             w = new CloneWindow(dm, Array.Empty<WinDisk>(), null, _ => Task.FromResult(true)) { ShowActivated = false, WindowStartupLocation = WindowStartupLocation.Manual, Left = 40, Top = 40 };
             w.Show();
@@ -164,6 +170,48 @@ internal static class CloneWindowTest
             await File.WriteAllLinesAsync(Path.Combine(folder, language + "-window.log"), log);
         }
         return failures == 0 ? 0 : 1;
+    }
+
+    private static async Task<CloneWindow> WindowsDiskAsync(string target, string folder, string language, Action<bool, string> check)
+    {
+        var disks = DiskEnumerator.GetDisks();
+        var windows = disks.First(d => d.IsBoot);
+        check(windows is { CanClone: true, CanCloneTo: false, CanAttach: false }, "the Windows disk can only be copied");
+        var w = new CloneWindow(null, disks, windows, _ => Task.FromResult(true)) { ShowActivated = false, WindowStartupLocation = WindowStartupLocation.Manual, Left = 40, Top = 40 };
+        w.Show();
+        await Until(() => Plan(w) != null);
+        await Task.Delay(300);
+        var targets = Field<ComboBox>(w, "_targetBox");
+        var message = Field<TextBlock>(w, "_message");
+        check(!targets.Items.Cast<object>().Any(i => i.ToString()!.Contains(windows.FriendlyName + " · " + Format.Size(windows.Size))), "it is not offered as a target: " + string.Join(" | ", targets.Items.Cast<object>()));
+        check(message.Text.Length > 0, "says: " + message.Text);
+        Picture(w, folder, language + "-w1-source.png");
+
+        var plan = Plan(w)!;
+        var c = plan.Volumes.Where(v => v.Fs == "ntfs").MaxBy(v => v.Length)!;
+        if (disks.Any(d => d.CanCloneTo && d.Size > windows.Size))
+        {
+            targets.SelectedIndex = Enumerable.Range(0, targets.Items.Count).First(i => disks.Any(d => d.CanCloneTo && d.Size > windows.Size && targets.Items[i].ToString()!.Contains(Format.Size(d.Size))));
+            await Task.Delay(100);
+            check(plan.MaxLength(c) > c.Length, $"Windows can be enlarged on a disk, from {c.Length >> 20} to {plan.MaxLength(c) >> 20} MiB");
+            plan.SetLength(c, long.MaxValue);
+            typeof(CloneWindow).GetMethod("Refresh", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(w, null);
+            Picture(w, folder, language + "-w2-disk.png");
+        }
+        Choose(w, "_targetBox", target);
+        check(!c.IsGrown && plan.MaxLength(c) == c.Length, "in an image it keeps its size");
+        Picture(w, folder, language + "-w3-image.png");
+        var notes = CloneWindow.LiveNotes(windows, plan);
+        check(true, "asks before starting: " + notes);
+        if (notes.Length > 0) return w; // a message box would wait for an answer
+
+        Click(Field<Button>(w, "_start"));
+        await Task.Delay(4000);
+        Picture(w, folder, language + "-w4-running.png");
+        await Until(() => !Controls<ProgressBar>(w).Any(p => p.IsVisible), 900);
+        check(File.Exists(target) && message.Text.StartsWith(Loc.T("Cloning finished. The copy was read back and matches the source."), StringComparison.Ordinal), "finished: " + message.Text);
+        Picture(w, folder, language + "-w5-done.png");
+        return w;
     }
 
     private static string TargetName(CloneWindow w) => ((string?)Field<ComboBox>(w, "_targetBox").ToolTip) ?? "";

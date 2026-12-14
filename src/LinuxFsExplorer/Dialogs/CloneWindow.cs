@@ -211,14 +211,15 @@ public sealed partial class CloneWindow : Window
             {
                 try
                 {
-                    using var dev = c.Disk != null ? HandleBlockDevice.OpenPhysicalDisk(c.Disk.Number, true) : CompressedImage.OpenAny(c.Image!, _dm?.Distro);
+                    using var dev = CloneEngine.OpenForLayout(c.Disk, c.Image, _dm?.Distro);
                     return CloneSource.Read(dev, tools);
                 }
                 finally { if (c.Image != null) CloneEngine.ReturnMemory(); }
             });
             if (id != _loadId) return; // another source was chosen meanwhile
             _plan = new ClonePlan(layout, layout.Length);
-            Say("");
+            Say(c.Disk is { IsProtected: true }
+                ? Loc.T("Windows can stay in use while this disk is copied. The copy shows the disk as it is when you press Start cloning. Avoid large downloads and updates until it is finished.") : "");
             BuildRows();
             ApplyTarget();
         }
@@ -228,14 +229,14 @@ public sealed partial class CloneWindow : Window
         }
     }
 
-    /// <summary>Every disk but the source, so the source cannot be chosen as the target.</summary>
+    /// <summary>Every disk but the source and the one Windows is running from, so neither can be chosen as the target.</summary>
     private void FillTargets()
     {
         var keep = _target;
         if (keep?.Disk != null && keep.Disk.Number == _source?.Disk?.Number) keep = null;
         _syncing = true;
         _targetBox.Items.Clear();
-        foreach (var d in _disks.Where(d => d.Number != _source?.Disk?.Number)) _targetBox.Items.Add(new Choice(d, null));
+        foreach (var d in _disks.Where(d => d.CanCloneTo && d.Number != _source?.Disk?.Number)) _targetBox.Items.Add(new Choice(d, null));
         _targetBox.Items.Add(Browse);
         _syncing = false;
         _target = keep;
@@ -307,6 +308,7 @@ public sealed partial class CloneWindow : Window
     {
         _compressionRow.Visibility = _target?.Image != null ? Visibility.Visible : Visibility.Collapsed;
         _imageSizeRow.Visibility = _target?.Image != null && !Compressing ? Visibility.Visible : Visibility.Collapsed;
+        if (_plan != null) _plan.ToDisk = _target?.Disk != null;
         if (_plan != null && _target?.Disk != null) _plan.SetTarget(_target.Disk.Size);
         if (_plan != null && _target?.Image != null)
         {
@@ -373,7 +375,8 @@ public sealed partial class CloneWindow : Window
             var r = _table.RowDefinitions.Count;
             _table.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto, MinHeight = 40 });
 
-            var title = (v.Number > 0 ? $"#{v.Number}  " : "") + (v.Fs ?? Loc.T(v.TypeName)) + (string.IsNullOrEmpty(v.Label) ? "" : $"  \"{v.Label}\"");
+            var title = (v.Number > 0 ? $"#{v.Number}  " : "") + (Letter(v) is { } letter ? letter + "  " : "") + (v.Fs ?? Loc.T(v.TypeName))
+                        + (!string.IsNullOrEmpty(v.Label) ? $"  \"{v.Label}\"" : v.Fs != null && v.TypeName == "Windows recovery" ? "  " + Loc.T(v.TypeName) : "");
             var name = new DockPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
             name.Children.Add(new Border { Width = 10, Height = 10, CornerRadius = new CornerRadius(2), Background = BarBrush(r - 1), Margin = new Thickness(0, 0, 8, 0) });
             name.Children.Add(new TextBlock { Text = title, ToolTip = title, TextTrimming = TextTrimming.CharacterEllipsis });
@@ -413,6 +416,10 @@ public sealed partial class CloneWindow : Window
             max.Click += (_, _) => { Say(""); Resize(row, long.MaxValue); };
         }
     }
+
+    /// <summary>"C:" when the volume has a drive letter in this Windows.</summary>
+    private string? Letter(CloneVolume v) =>
+        _source?.Disk?.Partitions.Find(p => p.Offset == v.SourceOffset)?.DriveLetter is { } c ? c + ":" : null;
 
     private void CommitRow(Row row)
     {
@@ -473,7 +480,7 @@ public sealed partial class CloneWindow : Window
             row.Size.IsEnabled = row.Slider.IsEnabled = row.Max.IsEnabled = growable;
             row.Allowed.Text = !ready ? "" : growable
                 ? Loc.F("{0} to {1}", Precise(row.Volume.Length), Precise(max))
-                : Loc.T(Compressing ? "Can be enlarged when the image is copied back" : "No free space left for it");
+                : Loc.T(Compressing || row.Volume.NeedsDisk && _target?.Disk == null ? "Can be enlarged when the image is copied back" : "No free space left for it");
         }
 
         _bar.Children.Clear();
@@ -483,7 +490,7 @@ public sealed partial class CloneWindow : Window
         if (ready)
         {
             for (int i = 0; i < _plan!.Volumes.Count; i++)
-                AddBar(_plan.Volumes[i].NewLength, BarBrush(i), $"#{_plan.Volumes[i].Number} {_plan.Volumes[i].Label ?? _plan.Volumes[i].Fs}", Brushes.White);
+                AddBar(_plan.Volumes[i].NewLength, BarBrush(i), $"#{_plan.Volumes[i].Number} {Letter(_plan.Volumes[i]) ?? _plan.Volumes[i].Label ?? _plan.Volumes[i].Fs}", Brushes.White);
             AddBar(_plan.Spare, new SolidColorBrush(Color.FromArgb(0x40, 0x80, 0x80, 0x80)), Loc.T("Unused"), null);
             _spare.Text = Loc.F("Unused: {0} of {1}", _plan.Spare < ClonePlan.MiB ? "0 MB" : Precise(_plan.Spare), Precise(_plan.TargetLength));
         }
@@ -612,10 +619,26 @@ public sealed partial class CloneWindow : Window
     private static bool Uses(AttachedDevice d, Choice c) =>
         c.Disk != null ? d.DiskNumber == c.Disk.Number : string.Equals(d.SourcePath, c.Image, StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>What the user has to know before copying the disk Windows is running from.</summary>
+    internal static string LiveNotes(WinDisk? source, ClonePlan plan)
+    {
+        if (source is not { IsProtected: true }) return "";
+        var notes = new List<string>();
+        if (plan.Source.Decrypted.Count > 0)
+            notes.Add(Loc.F("{0} is protected by BitLocker, but the copy will NOT be encrypted: anyone who gets hold of it can read your files. You can turn BitLocker on again after starting Windows from the copy.",
+                string.Join(", ", plan.Source.Decrypted)));
+        if (source is { IsBoot: true, IsSystem: false })
+            notes.Add(Loc.T("This disk holds Windows, but the files that start it are on another disk. The copy will not start by itself."));
+        return string.Join("\n\n", notes);
+    }
+
     private bool Confirm()
     {
+        var notes = LiveNotes(_source?.Disk, _plan!);
         if (_target!.Disk is not { } disk)
         {
+            if (notes.Length > 0 && MessageBox.Show(this, notes + "\n\n" + Loc.T("Start cloning?"), AppName,
+                    MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return false;
             // The save dialog asks about replacing a file, but the compression may have changed the name since.
             if (string.Equals(_target.Image, _replace, StringComparison.OrdinalIgnoreCase) || !File.Exists(_target.Image)) return true;
             return MessageBox.Show(this, Loc.F("This file already exists:\n\n{0}\n\nReplace it?", _target.Image!), AppName,
@@ -623,6 +646,7 @@ public sealed partial class CloneWindow : Window
         }
         var text = Loc.F("Everything on this disk will be erased:\n\n{0}\n{1}\n{2}\n\nThis cannot be undone. Erase it and start cloning?",
             disk.Title, disk.Subtitle, disk.PartitionSummary + "\n\n" + SizeSummary(_plan!));
+        if (notes.Length > 0) text = notes + "\n\n" + text;
         return MessageBox.Show(this, text, AppName, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
     }
 
@@ -643,7 +667,12 @@ public sealed partial class CloneWindow : Window
         if (result.CompressedSize is { } size)
             text += "\n" + Loc.F("Compressed from {0} to {1} ({2}%).", Format.Size(request.Plan.TargetLength), Format.Size(size),
                 (100.0 * size / request.Plan.TargetLength).ToString("0.#"));
-        if (request.TargetDisk != null)
+        var live = request.SourceDisk is { IsProtected: true };
+        if (live)
+            text += "\n" + (request.TargetDisk != null
+                ? Loc.T("To start Windows from the copy: shut down, disconnect the old disk and start the PC. Do not start it for the first time with both connected.")
+                : Loc.T("To put Windows back from this image: connect the new disk to another Windows PC, open this app there and clone the image to it."));
+        if (request.TargetDisk != null && !live)
             text += "\n" + Loc.T("If Windows offers to format the new disk, choose Cancel: it does not recognise Linux volumes.");
         if (request.SourceDisk != null && request.TargetDisk != null)
             text += "\n" + Loc.T("Both disks now have the same ID, so Windows may show only one of them while both are plugged in.");

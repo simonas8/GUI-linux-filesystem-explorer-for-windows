@@ -42,7 +42,9 @@ public sealed class WinDisk : Observable
 
     public bool IsProtected => IsSystem || IsBoot;
     public bool CanAttach => !IsProtected && !IsAttached;
-    public bool CanClone => !IsProtected && Size > 0;
+    public bool CanClone => Size > 0;
+    /// <summary>The Windows disk can be copied, but never overwritten.</summary>
+    public bool CanCloneTo => CanClone && !IsProtected;
     public bool HasLinuxPartition => Partitions.Exists(p => p.LooksLinux);
     public string Icon => IsRemovable ? "" : "";
     public string Title => $"{FriendlyName}";
